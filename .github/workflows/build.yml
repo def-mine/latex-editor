@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 3
-                  versionName '0.3'
+                  versionCode 4
+                  versionName '0.4'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -49,7 +49,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
-              <application android:label="LaTeX" android:icon="@drawable/ic_app"
+              <application android:label="LaTeX" android:largeHeap="true" android:icon="@drawable/ic_app"
                   android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true"
                       android:windowSoftInputMode="adjustResize"
@@ -109,6 +109,11 @@ jobs:
           <path android:pathData="M15,5L8,12L15,19" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
+          cat > app/src/main/res/drawable/ic_code.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M9,7L4,12L9,17M15,7L20,12L15,17" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
           cat > app/src/main/res/drawable/ic_down.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M6,9L12,15L18,9" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
@@ -149,6 +154,11 @@ jobs:
           <path android:pathData="M4,6H20M4,12H14M4,18H18" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
+          cat > app/src/main/res/drawable/ic_more.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M12,5v0.1M12,12v0.1M12,19v0.1" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
           cat > app/src/main/res/drawable/ic_pdf.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M14,3H7a2,2 0,0 0,-2 2v14a2,2 0,0 0,2 2h10a2,2 0,0 0,2 -2V8ZM14,3V8H19M8.5,13H15.5M8.5,17H13" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
@@ -157,6 +167,11 @@ jobs:
           cat > app/src/main/res/drawable/ic_plus.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M12,5V19M5,12H19" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_redo.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M15,7L20,12L15,17M20,12H10a6,6 0,0 0,-6 6" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
           cat > app/src/main/res/drawable/ic_right.xml <<'END_OF_FILE'
@@ -174,10 +189,135 @@ jobs:
           <path android:pathData="M4,7H20M9,7V4H15V7M6,7l1,13h10l1,-13M10,11V16M14,11V16" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
+          cat > app/src/main/res/drawable/ic_undo.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M9,7L4,12L9,17M4,12H14a6,6 0,0 1,6 6" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
           cat > app/src/main/res/drawable/ic_upload.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M12,16V4M7,9L12,4L17,9M5,17v2a1,1 0,0 0,1 1h12a1,1 0,0 0,1 -1v-2" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
+          END_OF_FILE
+      - name: Complete.java
+        run: |
+          cat > app/src/main/java/uz/latex/Complete.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import java.io.File;
+          import java.util.*;
+          import java.util.regex.*;
+
+          /** Overleafdagidek takliflar. */
+          final class Complete {
+              static class Item {
+                  final String label, insert;
+                  final int caret;                 // kursor: insert boshidan
+                  final boolean file;
+                  Item(String label, String insert, int caret, boolean file) {
+                      this.label = label; this.insert = insert; this.caret = caret; this.file = file;
+                  }
+              }
+
+              static class Result {
+                  int from;
+                  String typed;
+                  final List<Item> items = new ArrayList<>();
+              }
+
+              private static final Pattern ARG = Pattern.compile(
+                      "\\\\(includegraphics|input|include|bibliography|addbibresource|usepackage|begin|end)\\*?(?:\\[[^\\]]*\\])?\\{([^{}]*)$");
+              private static final Pattern CMD = Pattern.compile("\\\\([A-Za-z]{2,})$");
+
+              // | belgisi kursor o'rni
+              private static final String[] COMMANDS = {
+                  "includegraphics[width=\\linewidth]{|}", "input{|}", "include{|}", "begin{|", "end{|", "usepackage{|}",
+                  "bibliography{|}", "addbibresource{|}", "documentclass{|}", "section{|}", "subsection{|}",
+                  "subsubsection{|}", "textbf{|}", "textit{|}", "underline{|}", "emph{|}", "item |", "frac{|}{}",
+                  "dfrac{|}{}", "sqrt{|}", "sum_{|}^{}", "int_{|}^{}", "lim_{|}", "prod_{|}^{}", "infty", "alpha", "beta",
+                  "gamma", "delta", "varepsilon", "lambda", "pi", "theta", "varphi", "omega", "cdot", "cdots", "dots",
+                  "times", "leq", "geq", "neq", "approx", "equiv", "pm", "to", "Rightarrow", "Leftrightarrow",
+                  "mathbb{|}", "mathrm{|}", "operatorname{|}", "left(|\\right)", "qquad", "quad", "newpage", "noindent",
+                  "centering", "caption{|}", "label{|}", "ref{|}", "title{|}", "author{|}", "maketitle",
+                  "tableofcontents", "newcommand{|}{}", "vspace{|}", "hspace{|}", "overline{|}", "vec{|}", "angle",
+                  "triangle", "circ", "perp", "parallel", "in", "notin", "subset", "cup", "cap", "forall", "exists"};
+              private static final String[] ENVS = {"equation", "align", "align*", "itemize", "enumerate", "cases",
+                  "pmatrix", "bmatrix", "vmatrix", "matrix", "array", "tabular", "center", "figure", "table",
+                  "gather*", "multline", "document", "theorem", "proof", "tikzpicture"};
+              private static final String[] PACKAGES = {"amsmath", "amssymb", "amsthm", "graphicx", "geometry", "xcolor",
+                  "tikz", "pgfplots", "hyperref", "enumitem", "multicol", "booktabs", "fontspec", "babel", "inputenc",
+                  "fontenc", "tcolorbox", "cancel", "mathtools", "siunitx", "wrapfig", "float", "fancyhdr"};
+
+              static Result find(String text, int cursor, File project) {
+                  String head = text.substring(Math.max(0, cursor - 200), cursor);
+                  String line = head.substring(head.lastIndexOf('\n') + 1);
+                  Result r = new Result();
+                  Matcher m = ARG.matcher(line);
+                  if (m.find()) {
+                      String kind = m.group(1), typed = m.group(2);
+                      if (kind.equals("usepackage")) typed = typed.substring(typed.lastIndexOf(',') + 1).trim();
+                      r.typed = typed;
+                      r.from = cursor - typed.length();
+                      boolean closed = cursor < text.length() && (text.charAt(cursor) == '}' || text.charAt(cursor) == ',');
+                      List<String> names = new ArrayList<>();
+                      boolean file = false;
+                      switch (kind) {
+                          case "includegraphics": files(project, "", "(?i).*\\.(png|jpe?g|pdf|eps)", names); file = true; break;
+                          case "input": case "include": files(project, "", "(?i).*\\.tex", names); file = true; break;
+                          case "bibliography": case "addbibresource": files(project, "", "(?i).*\\.bib", names); file = true; break;
+                          case "usepackage": names.addAll(Arrays.asList(PACKAGES)); break;
+                          case "begin": names.addAll(Arrays.asList(ENVS)); break;
+                          default: String open = openEnv(text.substring(0, cursor)); if (open != null) names.add(open);
+                      }
+                      for (String n : names) {
+                          if (n.equals("main.tex") || n.equals("main.pdf")) continue;
+                          if (!n.toLowerCase().contains(typed.toLowerCase())) continue;
+                          String shown = n;
+                          if ((kind.equals("input") || kind.equals("include") || kind.equals("bibliography"))
+                                  && n.contains(".")) shown = n.substring(0, n.lastIndexOf('.'));
+                          String ins = shown + (closed ? "" : "}");
+                          int caret = ins.length() + (closed && !kind.equals("usepackage") ? 1 : 0);
+                          if (kind.equals("begin") && !closed) {
+                              ins = n + "}\n  \n\\end{" + n + "}";
+                              caret = n.length() + 4;
+                          }
+                          r.items.add(new Item(n, ins, caret, file));
+                      }
+                  } else if ((m = CMD.matcher(line)).find()) {
+                      r.typed = m.group(1);
+                      r.from = cursor - r.typed.length();
+                      for (String c : COMMANDS) {
+                          if (!c.startsWith(r.typed)) continue;
+                          int bar = c.indexOf('|');
+                          String ins = c.replace("|", ""), name = c.split("[\\[{_( |]")[0];
+                          if (name.equals(r.typed) && bar < 0) continue;
+                          r.items.add(new Item("\\" + name, ins, bar < 0 ? ins.length() : bar, false));
+                      }
+                  }
+                  return r;
+              }
+
+              private static String openEnv(String s) {
+                  Deque<String> stack = new ArrayDeque<>();
+                  Matcher m = Pattern.compile("\\\\(begin|end)\\{([^{}]+)\\}").matcher(s);
+                  while (m.find()) {
+                      if (m.group(1).equals("begin")) stack.push(m.group(2));
+                      else if (!stack.isEmpty()) stack.pop();
+                  }
+                  return stack.peek();
+              }
+
+              private static void files(File dir, String prefix, String regex, List<String> out) {
+                  File[] list = dir.listFiles();
+                  if (list == null) return;
+                  Arrays.sort(list);
+                  for (File f : list) {
+                      if (f.getName().startsWith(".")) continue;
+                      if (f.isDirectory()) files(f, prefix + f.getName() + "/", regex, out);
+                      else if (f.getName().matches(regex)) out.add(prefix + f.getName());
+                  }
+              }
+          }
           END_OF_FILE
       - name: Drawer.java
         run: |
@@ -289,7 +429,11 @@ jobs:
               private final Paint number = new Paint(Paint.ANTI_ALIAS_FLAG);
               private final float d;
               private final Runnable paint = this::color;
-              Runnable changed;
+              Runnable changed, moved;
+              private static class Op { int start; String before, after; long time; }
+              private final java.util.ArrayDeque<Op> undo = new java.util.ArrayDeque<>(), redo = new java.util.ArrayDeque<>();
+              private String removed = "";
+              private boolean replaying;
 
               Editor(Context c, String text) {
                   super(c);
@@ -310,14 +454,63 @@ jobs:
                   setText(text);
                   color();
                   addTextChangedListener(new TextWatcher() {
-                      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-                      public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                      public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+                          removed = s.subSequence(a, a + b).toString();
+                      }
+                      public void onTextChanged(CharSequence s, int a, int b, int c) {
+                          if (!replaying) record(a, removed, s.subSequence(a, a + c).toString());
+                      }
                       public void afterTextChanged(Editable s) {
                           removeCallbacks(paint);
                           postDelayed(paint, 180);
                           if (changed != null) changed.run();
                       }
                   });
+              }
+
+              private void record(int start, String before, String after) {
+                  if (before.equals(after)) return;
+                  long now = System.currentTimeMillis();
+                  Op last = undo.peek();
+                  redo.clear();
+                  // ketma-ket yozilgan harflar bitta qadam
+                  if (last != null && now - last.time < 700 && before.isEmpty() && after.length() == 1
+                          && !after.equals("\n") && start == last.start + last.after.length()) {
+                      last.after += after;
+                      last.time = now;
+                      return;
+                  }
+                  Op o = new Op();
+                  o.start = start;
+                  o.before = before;
+                  o.after = after;
+                  o.time = now;
+                  undo.push(o);
+                  if (undo.size() > 300) undo.removeLast();
+              }
+
+              void step(boolean back) {
+                  Op o = (back ? undo : redo).poll();
+                  if (o == null) return;
+                  replaying = true;
+                  String from = back ? o.after : o.before, to = back ? o.before : o.after;
+                  getText().replace(o.start, o.start + from.length(), to);
+                  setSelection(o.start + to.length());
+                  replaying = false;
+                  o.time = 0;
+                  (back ? redo : undo).push(o);
+              }
+
+              /** Matn qo'yadi, kursorni caret o'rniga olib boradi. */
+              void insert(int from, int to, String s, int caret) {
+                  getText().replace(from, to, s);
+                  setSelection(Math.min(getText().length(), from + caret));
+              }
+
+              @Override
+              protected void onSelectionChanged(int a, int b) {
+                  super.onSelectionChanged(a, b);
+                  if (moved != null) { removeCallbacks(moved); post(moved); }
               }
 
               private void color() {
@@ -379,9 +572,6 @@ jobs:
                   a("allow", "Ruxsat berish", "Allow", "Разрешить");
                   a("later", "Keyinroq", "Later", "Позже");
                   a("theme", "Mavzu", "Theme", "Тема");
-                  a("light", "Kunduzgi", "Light", "Светлая");
-                  a("dark", "Tungi", "Dark", "Тёмная");
-                  a("violet", "To‘q binafsha", "Dark violet", "Тёмно-фиолетовая");
                   a("language", "Til", "Language", "Язык");
                   a("files", "Fayllar", "Files", "Файлы");
                   a("new_file", "Yangi fayl", "New file", "Новый файл");
@@ -390,7 +580,6 @@ jobs:
                   a("rename", "Nomini o‘zgartirish", "Rename", "Переименовать");
                   a("delete", "O‘chirish", "Delete", "Удалить");
                   a("sure", "Butunlay o‘chirilsinmi?", "Delete permanently?", "Удалить навсегда?");
-                  a("binary", "Bu faylni tahrirlab bo‘lmaydi", "This file can’t be edited", "Этот файл нельзя редактировать");
                   a("exists", "Bunday nom bor yoki nom noto‘g‘ri", "Name is taken or invalid", "Имя занято или неверно");
                   a("compiling", "Kompilyatsiya qilinmoqda…", "Compiling…", "Компиляция…");
                   a("error", "Xato", "Error", "Ошибка");
@@ -398,6 +587,9 @@ jobs:
                   a("download_pdf", "PDF yuklab olish", "Download PDF", "Скачать PDF");
                   a("save_images", "Rasmlarni saqlash", "Save images", "Сохранить картинки");
                   a("saved", "Saqlandi", "Saved", "Сохранено");
+                  a("no_app", "Bu faylni ochadigan ilova yo‘q", "No app can open this file", "Нет приложения для этого файла");
+                  a("main_fixed", "main.tex bosh papkada qolishi kerak", "main.tex must stay in the root folder",
+                          "main.tex должен оставаться в корне");
                   a("no_reader", "PDF ochadigan ilova topilmadi", "No PDF reader found", "Нет приложения для PDF");
               }
           }
@@ -448,7 +640,7 @@ jobs:
               @Override
               protected void onResume() {
                   super.onResume();
-                  if (project == null) home();
+                  if (project == null && !result) home();
               }
 
               @Override
@@ -459,7 +651,7 @@ jobs:
 
               @Override
               public void onBackPressed() {
-                  if (result) { job++; result = false; show(drawer); }
+                  if (result) { job++; result = false; if (drawer != null) show(drawer); else home(); }
                   else if (drawer != null && drawer.isOpen()) drawer.open(false);
                   else if (project != null) { save(); project = null; home(); }
                   else super.onBackPressed();
@@ -472,8 +664,9 @@ jobs:
                   Window w = getWindow();
                   w.setStatusBarColor(Ui.t[0]);
                   w.setNavigationBarColor(Ui.t[0]);
+                  boolean isLight = Color.luminance(Ui.t[0]) > 0.5f;
                   int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                  w.getDecorView().setSystemUiVisibility(prefs.getInt("theme", 1) == 0 ? light : 0);
+                  w.getDecorView().setSystemUiVisibility(isLight ? light : 0);
                   LinearLayout root = ui.column();
                   root.setBackgroundColor(Ui.t[0]);
                   return root;
@@ -579,17 +772,39 @@ jobs:
               }
 
               void themes() {
-                  String[] names = {"light", "dark", "violet"};
-                  Ui.Item[] items = new Ui.Item[3];
-                  for (int i = 0; i < 3; i++) {
+                  result = true;
+                  drawer = null;
+                  LinearLayout root = screen();
+                  LinearLayout top = bar(L.t("theme"));
+                  root.addView(top);
+                  LinearLayout grid = ui.column();
+                  grid.setPadding(ui.dp(10), 0, ui.dp(10), ui.dp(20));
+                  int chosen = prefs.getInt("theme", 1);
+                  LinearLayout row = null;
+                  for (int i = 0; i < Ui.THEMES.length; i++) {
+                      if (i % 2 == 0) grid.addView(row = ui.row());
                       int n = i;
-                      items[i] = new Ui.Item(R.drawable.ic_theme, Ui.THEMES[i][3], L.t(names[i]),
-                              prefs.getInt("theme", 1) == i, () -> {
-                          prefs.edit().putInt("theme", n).apply();
-                          home();
-                      });
+                      ThemeCard card = new ThemeCard(this, Ui.THEMES[i], Ui.THEME_NAMES[i], chosen == i);
+                      card.setOnClickListener(x -> { prefs.edit().putInt("theme", n).apply(); themes(); });
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                      p.setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+                      row.addView(card, p);
                   }
-                  ui.sheet(L.t("theme"), items);
+                  ScrollView sv = new ScrollView(this);
+                  sv.addView(grid);
+                  root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+                  show(root);
+              }
+
+              LinearLayout bar(String name) {
+                  LinearLayout top = ui.row();
+                  top.setPadding(ui.dp(5), ui.dp(6), ui.dp(5), ui.dp(6));
+                  top.addView(ui.icon(R.drawable.ic_back, Ui.t[2], 0, this::onBackPressed));
+                  TextView title = ui.bold(name, 17, Ui.t[2]);
+                  title.setSingleLine();
+                  title.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+                  top.addView(title);
+                  return top;
               }
 
               void createProject() {
@@ -694,22 +909,38 @@ jobs:
                   });
                   top.addView(engine);
                   top.addView(ui.icon(R.drawable.ic_pdf, Ui.t[2], Ui.t[1], () -> compile(false)));
-                  top.addView(ui.icon(R.drawable.ic_image, -1, Ui.t[3], () -> compile(true)));
+                  top.addView(ui.icon(R.drawable.ic_image, Ui.t[2], Ui.t[1], () -> compile(true)));
                   root.addView(top);
                   root.addView(ui.line());
 
                   editor = new Editor(this, text);
-                  editor.changed = () -> dirty = true;
                   ScrollView sv = new ScrollView(this);
                   sv.setFillViewport(true);
                   sv.addView(editor, new FrameLayout.LayoutParams(-1, -2));
-                  root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+                  FrameLayout area = new FrameLayout(this);
+                  area.addView(sv);
+                  LinearLayout hints = ui.column();
+                  hints.setBackground(ui.round(Ui.t[1], 14));
+                  hints.setElevation(ui.dp(10));
+                  hints.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+                  hints.setVisibility(View.GONE);
+                  area.addView(hints, new FrameLayout.LayoutParams(ui.dp(260), -2));
+                  Editor ed = editor;
+                  Runnable suggest = () -> suggest(ed, sv, area, hints);
+                  editor.changed = () -> { dirty = true; ed.post(suggest); };
+                  editor.moved = suggest;
+                  sv.setOnScrollChangeListener((v, a1, b1, c1, d1) -> {
+                      if (hints.getVisibility() == View.VISIBLE) ed.post(suggest);
+                  });
+                  root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+                  root.addView(symbols());
 
                   LinearLayout panel = ui.column();
                   panel.setBackgroundColor(Ui.t[1]);
                   TextView head = ui.bold(project.getName(), 20, Ui.t[2]);
                   head.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(10));
                   panel.addView(head);
+                  dropTarget(head, project);
                   LinearLayout tools = ui.row();
                   tools.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(10));
                   tools.addView(ui.icon(R.drawable.ic_file_add, Ui.t[3], Ui.t[0], () -> make(false)));
@@ -727,6 +958,78 @@ jobs:
                   drawer.editor = editor;
                   fillTree();
                   show(drawer);
+              }
+
+              void suggest(Editor ed, ScrollView sv, FrameLayout area, LinearLayout hints) {
+                  hints.removeAllViews();
+                  hints.setVisibility(View.GONE);
+                  int at = ed.getSelectionStart();
+                  android.text.Layout layout = ed.getLayout();
+                  if (at < 0 || at != ed.getSelectionEnd() || layout == null || !ed.hasFocus()) return;
+                  Complete.Result r = Complete.find(ed.getText().toString(), at, project);
+                  if (r.items.isEmpty()) return;
+                  int count = Math.min(5, r.items.size());
+                  for (int i = 0; i < count; i++) {
+                      Complete.Item item = r.items.get(i);
+                      LinearLayout row = ui.row();
+                      row.setPadding(ui.dp(10), 0, ui.dp(10), 0);
+                      row.setBackground(ui.press(i == 0 ? Ui.t[0] : 0, 10));
+                      int icon = !item.file ? R.drawable.ic_code : item.label.matches("(?i).*\\.(png|jpe?g|pdf|eps)")
+                              ? R.drawable.ic_image : R.drawable.ic_file;
+                      row.addView(ui.image(icon, Ui.t[3]), ui.dp(18), ui.dp(18));
+                      android.text.SpannableString label = new android.text.SpannableString(item.label);
+                      int hit = item.label.toLowerCase().indexOf(r.typed.toLowerCase());
+                      if (hit >= 0) label.setSpan(new android.text.style.ForegroundColorSpan(Ui.t[3]), hit,
+                              hit + r.typed.length(), 0);
+                      TextView name = ui.text("", 14, Ui.t[2]);
+                      name.setText(label);
+                      name.setTypeface(Typeface.MONOSPACE);
+                      name.setSingleLine();
+                      name.setEllipsize(android.text.TextUtils.TruncateAt.START);
+                      name.setPadding(ui.dp(10), 0, 0, 0);
+                      row.addView(name);
+                      row.setOnClickListener(x -> {
+                          int now = ed.getSelectionStart();
+                          if (now >= r.from) ed.insert(r.from, now, item.insert, item.caret);
+                      });
+                      hints.addView(row, new LinearLayout.LayoutParams(-1, ui.dp(40)));
+                  }
+                  int line = layout.getLineForOffset(at);
+                  int height = count * ui.dp(40) + ui.dp(8);
+                  int below = layout.getLineBottom(line) + ed.getExtendedPaddingTop() - sv.getScrollY() + ui.dp(4);
+                  int above = below - height - (layout.getLineBottom(line) - layout.getLineTop(line)) - ui.dp(8);
+                  hints.setTranslationX(Math.max(ui.dp(8), Math.min(area.getWidth() - ui.dp(268),
+                          layout.getPrimaryHorizontal(at) + ed.getPaddingLeft() - ui.dp(40))));
+                  hints.setTranslationY(below + height > area.getHeight() && above > 0 ? above : below);
+                  hints.setVisibility(View.VISIBLE);
+              }
+
+              /** Klaviatura ustidagi tez belgilar. */
+              View symbols() {
+                  LinearLayout bar = ui.row();
+                  bar.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+                  bar.addView(ui.icon(R.drawable.ic_undo, Ui.t[2], 0, () -> editor.step(true)));
+                  bar.addView(ui.icon(R.drawable.ic_redo, Ui.t[2], 0, () -> editor.step(false)));
+                  String[][] keys = {{"\\", "\\|"}, {"{ }", "{|}"}, {"$ $", "$|$"}, {"^", "^{|}"}, {"_", "_{|}"},
+                          {"[ ]", "[|]"}, {"( )", "(|)"}, {"a/b", "\\frac{|}{}"}, {"√", "\\sqrt{|}"},
+                          {"\\[ \\]", "\\[\n  |\n\\]"}, {"&", "&|"}, {"=", "=|"}, {"+", "+|"}, {"−", "-|"}};
+                  for (String[] k : keys) {
+                      TextView v = ui.text(k[0], 16, Ui.t[2]);
+                      v.setTypeface(Typeface.MONOSPACE);
+                      v.setGravity(Gravity.CENTER);
+                      v.setMinWidth(ui.dp(44));
+                      v.setPadding(ui.dp(10), 0, ui.dp(10), 0);
+                      v.setBackground(ui.press(Ui.t[1], 10));
+                      v.setOnClickListener(x -> {
+                          int a = Math.max(0, editor.getSelectionStart()), b = Math.max(0, editor.getSelectionEnd());
+                          editor.insert(Math.min(a, b), Math.max(a, b), k[1].replace("|", ""), k[1].indexOf('|'));
+                      });
+                      bar.addView(v, ui.margins(-2, ui.dp(40), 3, 0, 3, 0));
+                  }
+                  HorizontalScrollView h = new HorizontalScrollView(this);
+                  h.setHorizontalScrollBarEnabled(false);
+                  h.addView(bar);
+                  return h;
               }
 
               void fillTree() {
@@ -753,22 +1056,23 @@ jobs:
                       r.addView(ui.image(icon, isDir ? Ui.t[3] : Ui.t[7]), ui.margins(ui.dp(20), ui.dp(20), 6, 0, 10, 0));
                       TextView name = ui.text(f.getName(), 14.5f, Ui.t[2]);
                       name.setSingleLine();
-                      r.addView(name);
+                      r.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                      ImageView more = ui.image(R.drawable.ic_more, Ui.t[7]);
+                      more.setPadding(ui.dp(8), ui.dp(12), ui.dp(4), ui.dp(12));
+                      more.setOnClickListener(x -> manage(f, this::fillTree));
+                      r.addView(more, ui.dp(32), ui.dp(44));
                       r.setOnClickListener(x -> {
                           if (isDir) {
                               if (!expanded.remove(f)) expanded.add(f);
                               folder = f;
                               fillTree();
-                          } else if (f.getName().matches("(?i).*\\.(tex|bib|sty|cls|txt|md|csv|dat)")) {
-                              save();
-                              current = f;
-                              folder = f.getParentFile();
-                              edit();
-                          } else {
-                              toast(L.t("binary"));
-                          }
+                          } else openFile(f);
                       });
-                      r.setOnLongClickListener(x -> { manage(f, this::fillTree); return true; });
+                      r.setOnLongClickListener(x -> {
+                          x.startDragAndDrop(ClipData.newPlainText("", ""), new View.DragShadowBuilder(x), f, 0);
+                          return true;
+                      });
+                      dropTarget(r, isDir ? f : dir);
                       tree.addView(r, ui.margins(-1, ui.dp(44), 6, 2, 6, 0));
                       if (isDir && open) branch(f, depth + 1);
                   }
@@ -776,8 +1080,89 @@ jobs:
                   if (depth == 0) {
                       View blank = new View(this);
                       blank.setOnClickListener(x -> { folder = project; fillTree(); });
+                      dropTarget(blank, project);
                       tree.addView(blank, new LinearLayout.LayoutParams(-1, ui.dp(120)));
                   }
+              }
+
+              void dropTarget(View v, File dir) {
+                  v.setOnDragListener((view, e) -> {
+                      switch (e.getAction()) {
+                          case DragEvent.ACTION_DRAG_ENTERED: view.setAlpha(0.45f); break;
+                          case DragEvent.ACTION_DRAG_EXITED:
+                          case DragEvent.ACTION_DRAG_ENDED: view.setAlpha(1); break;
+                          case DragEvent.ACTION_DROP:
+                              File f = (File) e.getLocalState();
+                              // daraxt qayta chizilishidan oldin surish tugashi kerak
+                              if (f != null) view.post(() -> move(f, dir));
+                              break;
+                      }
+                      return true;
+                  });
+              }
+
+              void move(File f, File dir) {
+                  if (dir.equals(f.getParentFile()) || dir.equals(f) || dir.getPath().startsWith(f.getPath() + "/")) return;
+                  if (f.equals(new File(project, "main.tex"))) { toast(L.t("main_fixed")); return; }
+                  File to = child(dir, f.getName());
+                  if (to == null) return;
+                  save();
+                  if (!f.renameTo(to)) return;
+                  expanded.add(dir);
+                  folder = project;
+                  if (current.equals(f) || current.getPath().startsWith(f.getPath() + "/"))
+                      current = new File(to.getPath() + current.getPath().substring(f.getPath().length()));
+                  fillTree();
+              }
+
+              void openFile(File f) {
+                  String n = f.getName().toLowerCase();
+                  if (n.matches(".*\\.(png|jpe?g|gif|webp|bmp|heic|pdf)")) view(f);
+                  else if (isText(f)) {
+                      save();
+                      current = f;
+                      folder = f.getParentFile();
+                      edit();
+                  } else {
+                      android.media.MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, null,
+                              (path, uri) -> runOnUiThread(() -> {
+                                  try {
+                                      startActivity(new Intent(Intent.ACTION_VIEW).setData(uri)
+                                              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                                  } catch (Exception e) { toast(L.t("no_app")); }
+                              }));
+                  }
+              }
+
+              boolean isText(File f) {
+                  try (InputStream in = new FileInputStream(f)) {
+                      byte[] b = new byte[4096];
+                      int n = in.read(b);
+                      for (int i = 0; i < n; i++) if (b[i] == 0) return false;
+                      return f.length() < 1_000_000;
+                  } catch (IOException e) { return false; }
+              }
+
+              /** Rasm yoki PDF ni ilova ichida ko'rsatadi. */
+              void view(File f) {
+                  try {
+                      List<Bitmap> pages;
+                      if (f.getName().toLowerCase().endsWith(".pdf")) pages = Render.pages(f, 2000);
+                      else pages = Collections.singletonList(ImageDecoder.decodeBitmap(ImageDecoder.createSource(f),
+                              (d, info, src) -> {
+                                  int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                                  if (big > 4000) d.setTargetSampleSize(big / 4000 + 1);
+                                  d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                              }));
+                      save();
+                      ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                              .hideSoftInputFromWindow(editor.getWindowToken(), 0);
+                      result = true;
+                      LinearLayout root = screen();
+                      root.addView(bar(f.getName()));
+                      root.addView(new ZoomView(this, pages, 0), new LinearLayout.LayoutParams(-1, 0, 1));
+                      show(root);
+                  } catch (Exception e) { toast(e.toString()); }
               }
 
               void make(boolean dir) {
@@ -856,7 +1241,7 @@ jobs:
                                   : "\\usepackage{fontspec}\n")
                               + "\\usepackage{amsmath,amssymb,graphicx}\n"
                               + "\\usepackage[" + (image
-                                  ? "paperwidth=12cm,paperheight=500cm,textwidth=10cm,top=1cm,bottom=1cm"
+                                  ? "paperwidth=14cm,paperheight=500cm,textwidth=12cm,top=1cm,bottom=1cm"
                                   : "a4paper,margin=2cm") + "]{geometry}\n"
                               + (image ? "\\pagestyle{empty}\n" : "")
                               + "\\begin{document}\n";
@@ -871,14 +1256,7 @@ jobs:
 
                   result = true;
                   LinearLayout root = screen();
-                  LinearLayout top = ui.row();
-                  top.setPadding(ui.dp(5), ui.dp(6), ui.dp(5), ui.dp(6));
-                  top.addView(ui.icon(R.drawable.ic_back, Ui.t[2], 0, this::onBackPressed));
-                  TextView title = ui.bold(image ? "PNG" : "PDF", 17, Ui.t[2]);
-                  title.setPadding(ui.dp(8), 0, 0, 0);
-                  top.addView(title);
-                  root.addView(top);
-
+                  root.addView(bar(image ? "PNG" : "PDF"));
                   LinearLayout out = ui.column();
                   out.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4));
                   ProgressBar progress = new ProgressBar(this);
@@ -895,21 +1273,19 @@ jobs:
                   int id = ++job, lines = offset;
                   String tex = src, line = L.t("line");
                   File dir = project, pdf = new File(getCacheDir(), "out" + id + ".pdf");
-                  int width = Math.min(1440, getResources().getDisplayMetrics().widthPixels);
+                  int width = Math.min(2160, getResources().getDisplayMetrics().widthPixels * 2);
                   new Thread(() -> {
                       try {
                           Server.compile(dir, tex, engine, lines, line, pdf);
                           List<Bitmap> pages = image ? Render.images(pdf) : Render.pages(pdf, width);
                           runOnUiThread(() -> {
                               if (id != job) return;
-                              out.removeAllViews();
-                              for (Bitmap bm : pages) {
-                                  ImageView v = new ImageView(this);
-                                  v.setImageBitmap(bm);
-                                  v.setAdjustViewBounds(true);
-                                  v.setBackgroundColor(Color.WHITE);
-                                  out.addView(v, ui.margins(-1, -2, 0, 0, 0, 10));
-                              }
+                              // to'liq kenglik: 12 sm matn va chetlari
+                              int reference = image ? (int) (12 / 2.54 * 72 * Render.SCALE) + 2 * Render.PAD : 0;
+                              int place = root.indexOfChild(sv);
+                              root.removeView(sv);
+                              root.addView(new ZoomView(this, pages, reference), place,
+                                      new LinearLayout.LayoutParams(-1, 0, 1));
                               root.addView(image
                                       ? ui.action(R.drawable.ic_download, L.t("save_images"), () -> saveImages(pages, dir.getName()))
                                       : ui.action(R.drawable.ic_download, L.t("download_pdf"), () -> downloadPdf(pdf, dir.getName())));
@@ -950,18 +1326,34 @@ jobs:
                   return u;
               }
 
+              /** Downloads'dagi shu nomli PDF ustiga yozadi, bo'lmasa yaratadi. */
+              Uri replace(String name, File pdf) throws IOException {
+                  Uri all = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                  try (Cursor c = getContentResolver().query(all, new String[]{MediaStore.MediaColumns._ID},
+                          MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                          new String[]{name, Environment.DIRECTORY_DOWNLOADS + "/"}, null)) {
+                      if (c != null && c.moveToFirst()) {
+                          Uri u = ContentUris.withAppendedId(all, c.getLong(0));
+                          try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+                              Files.copy(pdf.toPath(), o);
+                          }
+                          return u;
+                      }
+                  }
+                  return store(all, name, "application/pdf", Environment.DIRECTORY_DOWNLOADS,
+                          o -> Files.copy(pdf.toPath(), o));
+              }
+
               void downloadPdf(File pdf, String name) {
                   try {
-                      Uri u = store(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                              name + "_" + System.currentTimeMillis() + ".pdf", "application/pdf",
-                              Environment.DIRECTORY_DOWNLOADS, o -> Files.copy(pdf.toPath(), o));
+                      Uri u = replace(name + ".pdf", pdf);
                       Intent i = new Intent(Intent.ACTION_VIEW);
                       i.setDataAndType(u, "application/pdf");
                       i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                       startActivity(i);
                   } catch (ActivityNotFoundException e) {
                       toast(L.t("no_reader"));
-                  } catch (IOException e) { toast(e.toString()); }
+                  } catch (Exception e) { toast(e.toString()); }
               }
 
               void saveImages(List<Bitmap> pages, String name) {
@@ -991,9 +1383,9 @@ jobs:
 
           /** PDF dan bot uslubidagi, chetlari qirqilgan PNG bo'laklari. */
           final class Render {
-              static final float SCALE = 3f;                       // piksel / punkt
-              static final int PAD = 66;
-              static final int MAX = (int) (22 / 2.54 * 72 * SCALE); // 22 sm
+              static final float SCALE = 5f;                       // piksel / punkt
+              static final int PAD = 110;
+              static final int MAX = (int) (15 / 2.54 * 72 * SCALE); // 15 sm
               static final int BAND = 1024;
 
               static List<Bitmap> images(File pdf) throws IOException {
@@ -1036,7 +1428,7 @@ jobs:
                           }
                       }
                       if (segs.isEmpty()) throw new IOException("empty");
-                      int gap = 30, total = -gap;
+                      int gap = 50, total = -gap;
                       for (boolean[] a : rows) total += a.length + gap;
                       boolean[] ink = new boolean[total];
                       int at = 0;
@@ -1074,17 +1466,22 @@ jobs:
                   }
               }
 
-              /** Ko'rish uchun oddiy sahifalar. */
-              static List<Bitmap> pages(File pdf, int width) throws IOException {
+              /** Ko'rish uchun sahifalar; xotira chegarasiga qarab aniqlik tanlanadi. */
+              static List<Bitmap> pages(File pdf, int maxWidth) throws IOException {
                   List<Bitmap> out = new ArrayList<>();
                   try (PdfRenderer r = new PdfRenderer(ParcelFileDescriptor.open(
                           pdf, ParcelFileDescriptor.MODE_READ_ONLY))) {
-                      for (int i = 0; i < Math.min(30, r.getPageCount()); i++) {
+                      int n = Math.min(30, r.getPageCount());
+                      int width = (int) Math.min(maxWidth, Math.sqrt(24_000_000.0 / Math.max(1, n) / 1.42));
+                      for (int i = 0; i < n; i++) {
                           try (PdfRenderer.Page p = r.openPage(i)) {
-                              Bitmap bm = Bitmap.createBitmap(width, width * p.getHeight() / p.getWidth(),
+                              float k = (float) width / p.getWidth();
+                              Bitmap bm = Bitmap.createBitmap(width, Math.max(1, Math.min(8000, (int) (p.getHeight() * k))),
                                       Bitmap.Config.ARGB_8888);
                               bm.eraseColor(Color.WHITE);
-                              p.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                              Matrix m = new Matrix();
+                              m.setScale(k, k);
+                              p.render(bm, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                               out.add(bm);
                           }
                       }
@@ -1212,7 +1609,7 @@ jobs:
                               while (b < h - 1 && !ink[b + 1]) b++;
                               int mid = Math.max(lo, Math.min(hi, (a + b) / 2));
                               // katta oraliq (abzas, formula atrofi) afzal, keyin nishonga yaqinlik
-                              double s = Math.min(b - a + 1, 40) * 12 - Math.abs(mid - target);
+                              double s = Math.min(b - a + 1, 66) * 12 - Math.abs(mid - target);
                               if (s > score) { score = s; best = mid; }
                               y = b + 1;
                           }
@@ -1232,6 +1629,74 @@ jobs:
               }
           }
           END_OF_FILE
+      - name: ThemeCard.java
+        run: |
+          cat > app/src/main/java/uz/latex/ThemeCard.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.content.Context;
+          import android.graphics.*;
+          import android.view.View;
+
+          /** Mavzuning kichik ekran eskizi. */
+          class ThemeCard extends View {
+              private final int[] c;
+              private final String name;
+              private final boolean on;
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              ThemeCard(Context x, int[] colors, String name, boolean selected) {
+                  super(x);
+                  c = colors;
+                  this.name = name;
+                  on = selected;
+              }
+
+              private void box(Canvas k, float l, float t, float r, float b, float radius, int color) {
+                  p.setColor(color);
+                  k.drawRoundRect(l, t, r, b, radius, radius, p);
+              }
+
+              @Override
+              protected void onDraw(Canvas k) {
+                  float u = getWidth() / 160f, h = getHeight() - 30 * u;
+                  if (on) box(k, 0, 0, 160 * u, h, 18 * u, c[3]);
+                  box(k, 3 * u, 3 * u, 157 * u, h - 3 * u, 15 * u, c[0]);
+                  box(k, 12 * u, 13 * u, 22 * u, 23 * u, 3 * u, c[1]);
+                  box(k, 28 * u, 15 * u, 82 * u, 21 * u, 3 * u, c[2]);
+                  box(k, 112 * u, 11 * u, 129 * u, 26 * u, 5 * u, c[1]);
+                  box(k, 133 * u, 11 * u, 150 * u, 26 * u, 5 * u, c[3]);
+                  String[][] code = {{"\\section", "{Limit}"}, {"% izoh", ""}, {"Demak, ", "$a>0$"},
+                          {"\\[", ""}, {"  x^2+y^2", ""}, {"\\]", ""}};
+                  int[][] col = {{4, 3}, {5, 2}, {2, 6}, {4, 2}, {2, 2}, {4, 2}};
+                  p.setTypeface(Typeface.MONOSPACE);
+                  p.setTextSize(10 * u);
+                  for (int i = 0; i < code.length; i++) {
+                      float y = (46 + i * 16) * u, x = 26 * u;
+                      p.setColor(c[7]);
+                      k.drawText(String.valueOf(i + 1), 12 * u, y, p);
+                      for (int j = 0; j < 2; j++) {
+                          p.setColor(c[col[i][j]]);
+                          k.drawText(code[i][j], x, y, p);
+                          x += p.measureText(code[i][j]);
+                      }
+                  }
+                  box(k, 12 * u, h - 30 * u, 148 * u, h - 13 * u, 7 * u, c[3]);
+                  p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                  p.setTextSize(13 * u);
+                  p.setTextAlign(Paint.Align.CENTER);
+                  p.setColor(Ui.t[2]);
+                  k.drawText((on ? "✓ " : "") + name, 80 * u, h + 20 * u, p);
+                  p.setTextAlign(Paint.Align.LEFT);
+              }
+
+              @Override
+              protected void onMeasure(int w, int h) {
+                  int width = MeasureSpec.getSize(w);
+                  setMeasuredDimension(width, (int) (width * 1.25f));
+              }
+          }
+          END_OF_FILE
       - name: Ui.java
         run: |
           cat > app/src/main/java/uz/latex/Ui.java <<'END_OF_FILE'
@@ -1247,10 +1712,14 @@ jobs:
           /** Mavzular va iPhone uslubidagi elementlar. */
           final class Ui {
               // 0 fon, 1 karta, 2 matn, 3 urg'u, 4 buyruq, 5 izoh, 6 formula, 7 xira, 8 chiziq
+              static final String[] THEME_NAMES = {"Snow", "Midnight", "Dracula", "Aqua", "Nord", "Sakura"};
               static final int[][] THEMES = {
-                  {0xfff2f2f7, 0xffffffff, 0xff1c1c1e, 0xff5b5bf0, 0xff2457c5, 0xff7a8290, 0xffb4530a, 0xff9a9aa2, 0xffe3e3e8},
-                  {0xff0b0b0f, 0xff1c1c22, 0xfff2f2f7, 0xff7c7cff, 0xff82b4ff, 0xff7d8590, 0xffffb366, 0xff6e6e78, 0xff2c2c34},
-                  {0xff120a24, 0xff20143c, 0xffefe9ff, 0xffa56eff, 0xffc7a9ff, 0xff8274a8, 0xffff9ecb, 0xff7a6b9e, 0xff34245c}};
+                  {0xfff6f8fa, 0xffffffff, 0xff1f2328, 0xff5b5bf0, 0xff0550ae, 0xff6e7781, 0xff953800, 0xff9aa0a6, 0xffe4e7ec},
+                  {0xff1a1b26, 0xff24283b, 0xffc0caf5, 0xff7aa2f7, 0xffbb9af7, 0xff6b739c, 0xffff9e64, 0xff5b6287, 0xff2f344d},
+                  {0xff282a36, 0xff343746, 0xfff8f8f2, 0xffa478e8, 0xffff79c6, 0xff7080b0, 0xfff1fa8c, 0xff6272a4, 0xff44475a},
+                  {0xff04202a, 0xff0a303d, 0xffe0f7fa, 0xff0fa3b1, 0xff5ee6d0, 0xff5f8f99, 0xffffd166, 0xff4f7c87, 0xff12424f},
+                  {0xff2e3440, 0xff3b4252, 0xffeceff4, 0xff5e81ac, 0xff88c0d0, 0xff7b88a1, 0xffebcb8b, 0xff667089, 0xff434c5e},
+                  {0xfffaf4ed, 0xfffffaf3, 0xff575279, 0xffd7827e, 0xff286983, 0xff9893a5, 0xffb4637a, 0xffb0aabb, 0xffeee4da}};
               static int[] t = THEMES[1];
 
               final Activity a;
@@ -1441,6 +1910,116 @@ jobs:
                       if (i.on) r.addView(bold("✓", 18, t[3]));
                       r.setOnClickListener(x -> { d.dismiss(); i.run.run(); });
                       box.addView(r, new LinearLayout.LayoutParams(-1, dp(52)));
+                  }
+              }
+          }
+          END_OF_FILE
+      - name: ZoomView.java
+        run: |
+          cat > app/src/main/java/uz/latex/ZoomView.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.content.Context;
+          import android.graphics.*;
+          import android.view.*;
+          import android.widget.OverScroller;
+          import java.util.List;
+
+          /** Ikki barmoq bilan kattalashadigan, silliq suriladigan sahifalar. */
+          class ZoomView extends View {
+              private final List<Bitmap> pages;
+              private final float reference, gap;
+              private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+              private final OverScroller scroller;
+              private final ScaleGestureDetector pinch;
+              private final GestureDetector touch;
+              private float zoom = 1, x, y, fit, total;
+
+              ZoomView(Context c, List<Bitmap> pages, int referenceWidth) {
+                  super(c);
+                  this.pages = pages;
+                  int w = referenceWidth;
+                  for (Bitmap b : pages) { w = Math.max(w, b.getWidth()); b.setHasMipMap(true); }
+                  reference = w;
+                  gap = 10 * getResources().getDisplayMetrics().density;
+                  scroller = new OverScroller(c);
+                  pinch = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                      public boolean onScale(ScaleGestureDetector d) {
+                          zoomTo(zoom * d.getScaleFactor(), d.getFocusX(), d.getFocusY());
+                          return true;
+                      }
+                  });
+                  touch = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
+                      public boolean onDown(MotionEvent e) { scroller.forceFinished(true); return true; }
+                      public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                          x += dx;
+                          y += dy;
+                          clamp();
+                          return true;
+                      }
+                      public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                          scroller.fling((int) x, (int) y, (int) -vx, (int) -vy, 0, (int) maxX(), 0, (int) maxY());
+                          postInvalidateOnAnimation();
+                          return true;
+                      }
+                      public boolean onDoubleTap(MotionEvent e) {
+                          zoomTo(zoom > 1.05f ? 1 : 2.5f, e.getX(), e.getY());
+                          return true;
+                      }
+                  });
+              }
+
+              private float maxX() { return Math.max(0, getWidth() * (zoom - 1)); }
+              private float maxY() { return Math.max(0, total * zoom - getHeight()); }
+
+              private void clamp() {
+                  x = Math.max(0, Math.min(x, maxX()));
+                  y = Math.max(0, Math.min(y, maxY()));
+                  invalidate();
+              }
+
+              private void zoomTo(float z, float fx, float fy) {
+                  z = Math.max(1, Math.min(6, z));
+                  x = (x + fx) * z / zoom - fx;
+                  y = (y + fy) * z / zoom - fy;
+                  zoom = z;
+                  clamp();
+              }
+
+              @Override
+              protected void onSizeChanged(int w, int h, int ow, int oh) {
+                  fit = (w - 2 * gap) / reference;
+                  total = gap;
+                  for (Bitmap b : pages) total += b.getHeight() * fit + gap;
+                  clamp();
+              }
+
+              @Override
+              public boolean onTouchEvent(MotionEvent e) {
+                  pinch.onTouchEvent(e);
+                  touch.onTouchEvent(e);
+                  return true;
+              }
+
+              @Override
+              public void computeScroll() {
+                  if (scroller.computeScrollOffset()) {
+                      x = scroller.getCurrX();
+                      y = scroller.getCurrY();
+                      postInvalidateOnAnimation();
+                  }
+              }
+
+              @Override
+              protected void onDraw(Canvas c) {
+                  c.clipRect(0, 0, getWidth(), getHeight());
+                  c.translate(-x, -y);
+                  c.scale(zoom, zoom);
+                  float top = gap;
+                  for (Bitmap b : pages) {
+                      float w = b.getWidth() * fit, h = b.getHeight() * fit, left = (getWidth() - w) / 2;
+                      c.drawBitmap(b, null, new RectF(left, top, left + w, top + h), paint);
+                      top += h + gap;
                   }
               }
           }
