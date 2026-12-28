@@ -26,19 +26,21 @@ jobs:
               compileSdk 35
               defaultConfig {
                   applicationId 'uz.latex'
-                  minSdk 26
+                  minSdk 30
                   targetSdk 34
-                  versionCode 1
-                  versionName '0.1'
+                  versionCode 2
+                  versionName '0.2'
               }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
               <application android:label="LaTeX"
                   android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -50,57 +52,266 @@ jobs:
           cat > app/src/main/java/uz/latex/MainActivity.java <<'EOF'
           package uz.latex;
 
-          import android.app.Activity;
+          import android.app.*;
+          import android.content.*;
           import android.graphics.*;
+          import android.graphics.drawable.GradientDrawable;
           import android.graphics.pdf.PdfRenderer;
+          import android.media.MediaScannerConnection;
+          import android.net.Uri;
           import android.os.*;
+          import android.provider.Settings;
+          import android.text.*;
+          import android.text.style.ForegroundColorSpan;
+          import android.view.*;
           import android.widget.*;
           import org.json.*;
           import java.io.*;
           import java.net.*;
+          import java.nio.file.Files;
+          import java.util.*;
+          import java.util.regex.*;
 
           public class MainActivity extends Activity {
-              EditText code;
-              LinearLayout out;
-              Button run;
+              // fon, panel, matn, urg'u, buyruq, izoh, formula, raqam
+              static final int[][] THEMES = {
+                  {0xfffafafa, 0xffffffff, 0xff24292f, 0xff138a5e, 0xff0550ae, 0xff6e7781, 0xff953800, 0xff9aa0a6},
+                  {0xff16181d, 0xff21242b, 0xffe6e6e6, 0xff3fb984, 0xff79c0ff, 0xff7d8590, 0xffffa657, 0xff5c636e},
+                  {0xff1a1033, 0xff261848, 0xffece6ff, 0xff9d6bff, 0xffc4a7ff, 0xff7f73a6, 0xffff9ecb, 0xff665a8c}};
+              static final String[] ENGINES = {"xelatex", "pdflatex", "lualatex"};
+              File base, project;
+              int[] t;
+              SharedPreferences prefs;
+              Editor editor;
+              boolean result;
 
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
+                  prefs = getPreferences(0);
+                  base = new File(Environment.getExternalStoragePublicDirectory(
+                      Environment.DIRECTORY_DOCUMENTS), "LatexEditor");
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (project == null) list();
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  save();
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (result) open(project);
+                  else if (project != null) { save(); project = null; editor = null; list(); }
+                  else super.onBackPressed();
+              }
+
+              int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+              GradientDrawable round(int color) {
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(color);
+                  d.setCornerRadius(dp(12));
+                  return d;
+              }
+
+              LinearLayout screen() {
+                  int n = prefs.getInt("theme", 1);
+                  t = THEMES[n];
+                  getWindow().setStatusBarColor(t[1]);
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      n == 0 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(t[0]);
                   root.setFitsSystemWindows(true);
-                  code = new EditText(this);
-                  code.setTypeface(Typeface.MONOSPACE);
-                  code.setText("Salom! \\[ x^2+y^2=z^2 \\]");
-                  run = new Button(this);
-                  run.setText("Rasm");
-                  run.setOnClickListener(v -> start());
-                  out = new LinearLayout(this);
-                  out.setOrientation(LinearLayout.VERTICAL);
-                  ScrollView scroll = new ScrollView(this);
-                  scroll.addView(out);
-                  root.addView(code, new LinearLayout.LayoutParams(-1, 0, 1));
-                  root.addView(run);
-                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
                   setContentView(root);
+                  return root;
               }
 
-              void start() {
-                  String tex = "\\documentclass[12pt]{article}\n"
-                      + "\\usepackage{fontspec,amsmath,amssymb}\n"
-                      + "\\usepackage[paperwidth=12cm,paperheight=20cm,margin=8mm]{geometry}\n"
-                      + "\\pagestyle{empty}\n"
-                      + "\\begin{document}\n" + code.getText() + "\n\\end{document}";
-                  run.setEnabled(false);
-                  out.removeAllViews();
-                  new Thread(() -> compile(tex)).start();
+              LinearLayout bar(LinearLayout root) {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setBackgroundColor(t[1]);
+                  l.setPadding(dp(8), dp(8), dp(8), dp(8));
+                  l.setGravity(Gravity.CENTER_VERTICAL);
+                  root.addView(l);
+                  return l;
               }
 
-              void compile(String tex) {
+              TextView label(String s, int size) {
+                  TextView v = new TextView(this);
+                  v.setText(s);
+                  v.setTextSize(size);
+                  v.setTextColor(t[2]);
+                  v.setPadding(dp(8), dp(8), dp(8), dp(8));
+                  return v;
+              }
+
+              TextView button(LinearLayout parent, String s, Runnable action) {
+                  TextView v = label(s, 14);
+                  v.setBackground(round(t[3]));
+                  v.setTextColor(Color.WHITE);
+                  v.setGravity(Gravity.CENTER);
+                  v.setPadding(dp(12), dp(9), dp(12), dp(9));
+                  v.setOnClickListener(x -> action.run());
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+                  p.setMargins(dp(3), dp(3), dp(3), dp(3));
+                  parent.addView(v, p);
+                  return v;
+              }
+
+              void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+              void list() {
+                  result = false;
+                  LinearLayout root = screen();
+                  LinearLayout top = bar(root);
+                  top.addView(label("Proyektlar", 20), new LinearLayout.LayoutParams(0, -2, 1));
+                  button(top, "Mavzu", () -> {
+                      prefs.edit().putInt("theme", (prefs.getInt("theme", 1) + 1) % 3).apply();
+                      list();
+                  });
+                  if (!Environment.isExternalStorageManager()) {
+                      root.addView(label("Proyektlarni saqlash uchun fayllarga ruxsat bering.", 16));
+                      button(root, "Ruxsat berish", () -> startActivity(new Intent(
+                          Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                          Uri.parse("package:" + getPackageName()))));
+                      return;
+                  }
+                  button(top, "+ Yangi", this::create);
+                  base.mkdirs();
+                  LinearLayout items = new LinearLayout(this);
+                  items.setOrientation(LinearLayout.VERTICAL);
+                  ScrollView s = new ScrollView(this);
+                  s.addView(items);
+                  root.addView(s);
+                  File[] dirs = base.listFiles(File::isDirectory);
+                  if (dirs == null) return;
+                  Arrays.sort(dirs);
+                  for (File d : dirs) {
+                      TextView v = label(d.getName(), 18);
+                      v.setBackground(round(t[1]));
+                      v.setPadding(dp(16), dp(18), dp(16), dp(18));
+                      v.setOnClickListener(x -> open(d));
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                      p.setMargins(dp(12), dp(10), dp(12), 0);
+                      items.addView(v, p);
+                  }
+              }
+
+              void create() {
+                  EditText name = new EditText(this);
+                  new AlertDialog.Builder(this).setTitle("Proyekt nomi").setView(name)
+                      .setPositiveButton("Yaratish", (d, w) -> {
+                          String n = name.getText().toString().trim().replace('/', '_');
+                          if (n.isEmpty() || n.startsWith(".")) return;
+                          File dir = new File(base, n);
+                          File main = new File(dir, "main.tex");
+                          try {
+                              dir.mkdirs();
+                              if (!main.exists()) Files.write(main.toPath(),
+                                  "Salom!\n\\[\n  x^2+y^2=z^2\n\\]\n".getBytes("UTF-8"));
+                              open(dir);
+                          } catch (IOException e) { toast(e.toString()); }
+                      }).show();
+              }
+
+              void open(File dir) {
+                  String text = "";
+                  try {
+                      File main = new File(dir, "main.tex");
+                      if (main.exists()) text = new String(Files.readAllBytes(main.toPath()), "UTF-8");
+                  } catch (IOException e) { toast(e.toString()); return; }
+                  project = dir;
+                  result = false;
+                  LinearLayout root = screen();
+                  LinearLayout top = bar(root);
+                  button(top, "‹", this::onBackPressed);
+                  top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+                  int engine = prefs.getInt("engine", 0);
+                  TextView[] e = new TextView[1];
+                  e[0] = button(top, ENGINES[engine], () -> {
+                      int next = (prefs.getInt("engine", 0) + 1) % 3;
+                      prefs.edit().putInt("engine", next).apply();
+                      e[0].setText(ENGINES[next]);
+                  });
+                  button(top, "PDF", () -> compile(false));
+                  button(top, "Rasm", () -> compile(true));
+                  editor = new Editor(this);
+                  editor.setText(text);
+                  color(editor.getText());
+                  editor.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                      public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                      public void afterTextChanged(Editable s) { color(s); }
+                  });
+                  root.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
+              }
+
+              void color(Editable s) {
+                  for (ForegroundColorSpan x : s.getSpans(0, s.length(), ForegroundColorSpan.class))
+                      s.removeSpan(x);
+                  Matcher m = Pattern.compile(
+                      "((?<!\\\\)%.*)|(\\$[^$\n]*\\$)|(\\\\([A-Za-z]+|.))|([{}])").matcher(s);
+                  while (m.find()) {
+                      int c = m.group(1) != null ? t[5] : m.group(2) != null ? t[6]
+                          : m.group(3) != null ? t[4] : t[3];
+                      s.setSpan(new ForegroundColorSpan(c), m.start(), m.end(),
+                          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                  }
+              }
+
+              boolean save() {
+                  if (project == null || editor == null) return true;
+                  try {
+                      Files.write(new File(project, "main.tex").toPath(),
+                          editor.getText().toString().getBytes("UTF-8"));
+                      return true;
+                  } catch (IOException e) { toast("Saqlanmadi: " + e); return false; }
+              }
+
+              void compile(boolean image) {
+                  if (!save()) return;
+                  String src = editor.getText().toString();
+                  String engine = ENGINES[prefs.getInt("engine", 0)];
+                  if (!src.contains("\\documentclass")) {
+                      String fonts = engine.equals("pdflatex")
+                          ? "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
+                          : "\\usepackage{fontspec}\n";
+                      String page = image
+                          ? "paperwidth=12cm,paperheight=22cm,margin=6mm" : "a4paper,margin=2cm";
+                      src = "\\documentclass[12pt]{article}\n" + fonts
+                          + "\\usepackage{amsmath,amssymb}\n\\usepackage[" + page + "]{geometry}\n"
+                          + "\\pagestyle{empty}\n\\begin{document}\n" + src + "\n\\end{document}";
+                  }
+                  result = true;
+                  File dir = project;
+                  LinearLayout root = screen();
+                  LinearLayout top = bar(root);
+                  button(top, "‹ Editor", this::onBackPressed);
+                  LinearLayout out = new LinearLayout(this);
+                  out.setOrientation(LinearLayout.VERTICAL);
+                  TextView status = label("Kompilyatsiya qilinmoqda...", 14);
+                  status.setTextIsSelectable(true);
+                  out.addView(status);
+                  ScrollView sv = new ScrollView(this);
+                  sv.addView(out);
+                  root.addView(sv);
+                  String tex = src;
+                  new Thread(() -> send(tex, engine, image, dir, top, out, status)).start();
+              }
+
+              void send(String tex, String engine, boolean image, File dir,
+                        LinearLayout top, LinearLayout out, TextView status) {
                   try {
                       JSONObject file = new JSONObject().put("main", true).put("content", tex);
-                      JSONObject body = new JSONObject().put("compiler", "xelatex")
+                      JSONObject body = new JSONObject().put("compiler", engine)
                           .put("resources", new JSONArray().put(file));
                       HttpURLConnection c = (HttpURLConnection)
                           new URL("https://latex.ytotech.com/builds/sync").openConnection();
@@ -111,17 +322,16 @@ jobs:
                       try (OutputStream os = c.getOutputStream()) {
                           os.write(body.toString().getBytes("UTF-8"));
                       }
-                      int status = c.getResponseCode();
-                      if (status >= 300) {
+                      if (c.getResponseCode() >= 300) {
                           InputStream err = c.getErrorStream();
                           String log = err == null ? "" : new String(read(err), "UTF-8");
-                          fail("Xato " + status + "\n" + log);
+                          String msg = "Xato " + c.getResponseCode() + "\n" + log;
+                          runOnUiThread(() -> status.setText(msg));
                           return;
                       }
-                      File pdf = new File(getCacheDir(), "out.pdf");
-                      try (FileOutputStream f = new FileOutputStream(pdf)) {
-                          f.write(read(c.getInputStream()));
-                      }
+                      File pdf = new File(dir, "main.pdf");
+                      Files.write(pdf.toPath(), read(c.getInputStream()));
+                      List<Bitmap> pages = new ArrayList<>();
                       try (PdfRenderer r = new PdfRenderer(ParcelFileDescriptor.open(
                               pdf, ParcelFileDescriptor.MODE_READ_ONLY))) {
                           for (int i = 0; i < r.getPageCount(); i++) {
@@ -130,20 +340,69 @@ jobs:
                                       1080 * p.getHeight() / p.getWidth(), Bitmap.Config.ARGB_8888);
                                   bm.eraseColor(Color.WHITE);
                                   p.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                                  runOnUiThread(() -> {
-                                      ImageView v = new ImageView(this);
-                                      v.setImageBitmap(bm);
-                                      v.setAdjustViewBounds(true);
-                                      v.setPadding(0, 0, 0, 16);
-                                      out.addView(v);
-                                  });
+                                  pages.add(image ? crop(bm) : bm);
                               }
                           }
                       }
-                      runOnUiThread(() -> run.setEnabled(true));
+                      runOnUiThread(() -> {
+                          status.setText("Tayyor. Papka: Documents/LatexEditor/" + dir.getName());
+                          for (Bitmap bm : pages) {
+                              ImageView v = new ImageView(this);
+                              v.setImageBitmap(bm);
+                              v.setAdjustViewBounds(true);
+                              v.setPadding(0, 0, 0, dp(8));
+                              out.addView(v);
+                          }
+                          if (image) button(top, "Rasmni yuklash", () -> export(pages, dir));
+                          else button(top, "PDF yuklash", () -> download(pdf, dir.getName()));
+                      });
                   } catch (Exception e) {
-                      fail(e.toString());
+                      runOnUiThread(() -> status.setText(e.toString()));
                   }
+              }
+
+              Bitmap crop(Bitmap b) {
+                  int w = b.getWidth(), h = b.getHeight(), first = -1, last = 0;
+                  int[] row = new int[w];
+                  for (int y = 0; y < h; y++) {
+                      b.getPixels(row, 0, w, 0, y, w, 1);
+                      for (int px : row) if (px != Color.WHITE) {
+                          if (first < 0) first = y;
+                          last = y;
+                          break;
+                      }
+                  }
+                  if (first < 0) return b;
+                  int from = Math.max(0, first - 40), to = Math.min(h, last + 40);
+                  return Bitmap.createBitmap(b, 0, from, w, to - from);
+              }
+
+              File downloads(String name) {
+                  return new File(Environment.getExternalStoragePublicDirectory(
+                      Environment.DIRECTORY_DOWNLOADS), name);
+              }
+
+              void export(List<Bitmap> pages, File dir) {
+                  try {
+                      long stamp = System.currentTimeMillis();
+                      for (int i = 0; i < pages.size(); i++) {
+                          File f = downloads(dir.getName() + "_" + stamp + "_" + (i + 1) + ".png");
+                          try (FileOutputStream o = new FileOutputStream(f)) {
+                              pages.get(i).compress(Bitmap.CompressFormat.PNG, 100, o);
+                          }
+                          MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, null, null);
+                      }
+                      toast("Downloads papkasiga saqlandi");
+                  } catch (IOException e) { toast(e.toString()); }
+              }
+
+              void download(File pdf, String name) {
+                  try {
+                      File f = downloads(name + "_" + System.currentTimeMillis() + ".pdf");
+                      Files.copy(pdf.toPath(), f.toPath());
+                      MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, null, null);
+                      toast("Downloads papkasiga saqlandi");
+                  } catch (IOException e) { toast(e.toString()); }
               }
 
               byte[] read(InputStream in) throws IOException {
@@ -153,14 +412,38 @@ jobs:
                   return o.toByteArray();
               }
 
-              void fail(String message) {
-                  runOnUiThread(() -> {
-                      TextView t = new TextView(this);
-                      t.setText(message);
-                      t.setTextIsSelectable(true);
-                      out.addView(t);
-                      run.setEnabled(true);
-                  });
+              class Editor extends EditText {
+                  final Paint number = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                  Editor(Context c) {
+                      super(c);
+                      setTypeface(Typeface.MONOSPACE);
+                      setTextSize(15);
+                      setTextColor(t[2]);
+                      setBackgroundColor(t[0]);
+                      setGravity(Gravity.TOP);
+                      setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                          | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                      setPadding(dp(44), dp(8), dp(8), dp(8));
+                      number.setTextSize(dp(12));
+                      number.setTypeface(Typeface.MONOSPACE);
+                      number.setColor(t[7]);
+                  }
+
+                  @Override
+                  protected void onDraw(Canvas c) {
+                      Layout l = getLayout();
+                      if (l != null) {
+                          CharSequence s = getText();
+                          for (int i = 0, n = 1; i < l.getLineCount(); i++) {
+                              int start = l.getLineStart(i);
+                              if (start == 0 || s.charAt(start - 1) == '\n')
+                                  c.drawText(String.valueOf(n++), dp(8),
+                                      l.getLineBaseline(i) + getExtendedPaddingTop(), number);
+                          }
+                      }
+                      super.onDraw(c);
+                  }
               }
           }
           EOF
