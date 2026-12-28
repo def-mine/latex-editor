@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 7
-                  versionName '0.7'
+                  versionCode 8
+                  versionName '0.8'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -569,6 +569,7 @@ jobs:
 
               static {
                   a("not_tex", "Bu .tex fayl emas", "Not a .tex file", "Это не .tex файл");
+                  a("offline", "Internet aloqasi yo‘q", "No internet connection", "Нет подключения к интернету");
                   a("table", "Jadval", "Table", "Таблица");
                   a("cols", "Ustunlar", "Columns", "Столбцы");
                   a("rows", "Satrlar", "Rows", "Строки");
@@ -1432,6 +1433,19 @@ jobs:
                       } catch (Throwable e) {
                           runOnUiThread(() -> {
                               if (id != job) return;
+                              if (e instanceof java.net.UnknownHostException || e instanceof java.net.SocketException) {
+                                  LinearLayout off = ui.column();
+                                  off.setGravity(Gravity.CENTER);
+                                  off.addView(ui.image(R.drawable.ic_offline, Ui.t[7]), ui.dp(72), ui.dp(72));
+                                  TextView msg = ui.bold(L.t("offline"), 17, Ui.t[2]);
+                                  msg.setGravity(Gravity.CENTER);
+                                  msg.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), 0);
+                                  off.addView(msg);
+                                  int place = root.indexOfChild(sv);
+                                  root.removeView(sv);
+                                  root.addView(off, place, new LinearLayout.LayoutParams(-1, 0, 1));
+                                  return;
+                              }
                               out.removeAllViews();
                               TextView h = ui.bold(L.t("error"), 18, 0xffff453a);
                               h.setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8));
@@ -4038,6 +4052,13 @@ jobs:
           AAQAAAAAADkAAQAAABYADwAAAAAAAAAUABQAJgAkACcAJwAmACQAIAAgAAAAAAAeAB4AHgAAABoAGgAPAC8AMAAAAAAAEQAPABQADwARAA8ADwAAAB8AHwAqACoANQAEACoAHwAfADEAAAAzADsAAAAAAAAAAAAA
           AAAAAAAAAAAAAAAAAAAANwAAAAAAAAAMAAMAAQABAAEABAAMABIAAwABAAAACgAmACgAAkRGTFQADmxhdG4AGAAEAAAAAP//AAAAAAAAAAAAAAAA
           END_B64
+      - name: Offline ikonka
+        run: |
+          cat > app/src/main/res/drawable/ic_offline.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M3,9a13,13 0,0 1,18 0M6,12.5a8.5,8.5 0,0 1,12 0M9,16a4.2,4.2 0,0 1,6 0M12,19.5h0.01M4,3L20,21" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round"/>
+          </vector>
+          END_OF_FILE
       - name: APK yig'ish
         run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
