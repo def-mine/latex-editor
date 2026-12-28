@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 6
-                  versionName '0.6'
+                  versionCode 7
+                  versionName '0.7'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -2447,23 +2447,10 @@ jobs:
                           : "\\begin{table}[h]\n\\centering\n\\caption{" + title + "}\n" + s + "\\end{table}\n";
               }
 
-              private View button(int icon, String label, int bg, int fg, Runnable run) {
-                  LinearLayout b = ui.row();
-                  b.setGravity(Gravity.CENTER);
-                  b.setBackground(ui.press(bg, 14));
-                  b.addView(ui.image(icon, fg), ui.dp(18), ui.dp(18));
-                  TextView v = ui.bold(label, 14, fg);
-                  v.setSingleLine();
-                  v.setPadding(ui.dp(6), 0, 0, 0);
-                  b.addView(v);
-                  b.setOnClickListener(x -> run.run());
-                  return b;
-              }
-
               void show() {
                   LinearLayout box = ui.column();
                   box.setBackground(ui.round(Ui.t[0], 22));
-                  box.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(12));
+                  box.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), 0);
                   TextView h = ui.bold(L.t("table"), 17, Ui.t[2]);
                   h.setGravity(Gravity.CENTER);
                   h.setPadding(0, 0, 0, ui.dp(12));
@@ -2482,28 +2469,36 @@ jobs:
                   ScrollView sv = new ScrollView(m);
                   sv.addView(body);
                   box.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1));
-                  LinearLayout buttons = ui.row();
-                  buttons.setBaselineAligned(false);
-                  box.addView(buttons, ui.margins(-1, -2, 0, 12, 0, 0));
-                  LinearLayout wrap = ui.column();
+                  View top = ui.line();
+              box.addView(top, ui.margins(-1, Math.max(1, ui.dp(0.6f)), -12, 12, -12, 0));
+              LinearLayout buttons = ui.row();
+              buttons.setBaselineAligned(false);
+              box.addView(buttons, ui.margins(-1, -2, -12, 0, -12, 0));
+              LinearLayout wrap = ui.column();
                   wrap.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
                   wrap.addView(box);
                   Dialog d = ui.window(wrap, Gravity.CENTER, -1);
                   d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                   d.setCanceledOnTouchOutside(false);
-                  buttons.addView(button(R.drawable.ic_close, L.t("cancel"), 0x2cff453a, 0xffff5a50, d::dismiss),
-                          new LinearLayout.LayoutParams(0, ui.dp(50), 2));
-                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(50), 3);
-                  p.leftMargin = ui.dp(8);
-                  buttons.addView(button(R.drawable.ic_check, L.t("add_table"), Ui.t[3], -1, () -> {
-                      keep();
-                      String code = latex(caption.getText().toString().trim());
-                      int at = Math.max(0, m.editor.getSelectionEnd());
-                      if (at > 0 && m.editor.getText().charAt(at - 1) != '\n') code = "\n" + code;
-                      m.editor.insert(at, at, code, code.length());
-                      if (style == 2) m.need("booktabs");
-                      d.dismiss();
-                  }), p);
+                  TextView no = ui.text(L.t("cancel"), 16, Ui.t[3]), yes = ui.bold(L.t("add_table"), 16, Ui.t[3]);
+              for (TextView v : new TextView[]{no, yes}) {
+                  v.setGravity(Gravity.CENTER);
+                  v.setBackground(ui.press(0, 14));
+                  buttons.addView(v, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+              }
+              View split = new View(m);
+              split.setBackgroundColor(Ui.t[8]);
+              buttons.addView(split, 1, new LinearLayout.LayoutParams(Math.max(1, ui.dp(0.6f)), ui.dp(48)));
+              no.setOnClickListener(x -> d.dismiss());
+              yes.setOnClickListener(x -> {
+                  keep();
+                  String code = latex(caption.getText().toString().trim());
+                  int at = Math.max(0, m.editor.getSelectionEnd());
+                  if (at > 0 && m.editor.getText().charAt(at - 1) != '\n') code = "\n" + code;
+                  m.editor.insert(at, at, code, code.length());
+                  if (style == 2) m.need("booktabs");
+                  d.dismiss();
+              });
                   fill();
               }
           }
