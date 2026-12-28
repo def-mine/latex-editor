@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 9
-                  versionName '0.9'
+                  versionCode 10
+                  versionName '0.10'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -1404,7 +1404,7 @@ jobs:
                       try {
                           File cached = Server.cached(getCacheDir(), dir, tex, engine);
                       boolean hit = cached.exists();
-                      if (hit) Files.copy(cached.toPath(), pdf.toPath());
+                      if (hit) Files.copy(cached.toPath(), pdf.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                       else Server.compile(dir, tex, engine, lines, line, pdf);
                           List<Bitmap> pages = image ? Render.images(pdf) : Render.pages(pdf, width);
                           double cm = 12;
