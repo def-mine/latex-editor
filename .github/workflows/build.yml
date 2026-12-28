@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 8
-                  versionName '0.8'
+                  versionCode 9
+                  versionName '0.9'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -1402,10 +1402,13 @@ jobs:
                   int width = Math.min(2160, getResources().getDisplayMetrics().widthPixels * 2);
                   new Thread(() -> {
                       try {
-                          Server.compile(dir, tex, engine, lines, line, pdf);
+                          File cached = Server.cached(getCacheDir(), dir, tex, engine);
+                      boolean hit = cached.exists();
+                      if (hit) Files.copy(cached.toPath(), pdf.toPath());
+                      else Server.compile(dir, tex, engine, lines, line, pdf);
                           List<Bitmap> pages = image ? Render.images(pdf) : Render.pages(pdf, width);
                           double cm = 12;
-                          for (int i = 0; i < 2 && image && snippet && pages.size() == 1; i++) {
+                          for (int i = 0; i < 1 && !hit && image && snippet && pages.size() == 1; i++) {
                               Bitmap p = pages.get(0);
                               double r = (double) p.getWidth() / p.getHeight();
                               if (r <= RATIO * 1.03 || cm <= 5) break;
@@ -1416,7 +1419,8 @@ jobs:
                               pages = Render.images(pdf);
                               cm = next;
                           }
-                          if (image) for (int i = 0; i < pages.size(); i++) pages.set(i, Render.fit(pages.get(i), RATIO));
+                          if (!hit) Files.copy(pdf.toPath(), cached.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                      if (image) for (int i = 0; i < pages.size(); i++) pages.set(i, Render.fit(pages.get(i), RATIO));
                           List<Bitmap> done = pages;
                           runOnUiThread(() -> {
                               if (id != job) return;
@@ -1550,6 +1554,20 @@ jobs:
                       for (int i = 0; i < r.getPageCount(); i++) {
                           try (PdfRenderer.Page p = r.openPage(i)) {
                               int w = (int) (p.getWidth() * SCALE), h = (int) (p.getHeight() * SCALE);
+                              // avval kichik nusxada matn qayerda tugashini topamiz
+                              Bitmap small = Bitmap.createBitmap(Math.max(1, p.getWidth() / 2), Math.max(1, p.getHeight() / 2),
+                                      Bitmap.Config.ARGB_8888);
+                              small.eraseColor(Color.WHITE);
+                              p.render(small, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                              int[] row = new int[small.getWidth()];
+                              int end = small.getHeight();
+                              scan:
+                              for (; end > 0; end--) {
+                                  small.getPixels(row, 0, row.length, 0, end - 1, row.length, 1);
+                                  for (int v : row) if (v != Color.WHITE) break scan;
+                              }
+                              small.recycle();
+                              h = (int) Math.min(h, (end + 4) * (long) h / Math.max(1, p.getHeight() / 2));
                               boolean[] ink = new boolean[h];
                               int first = -1, last = -1;
                               Bitmap band = Bitmap.createBitmap(w, BAND, Bitmap.Config.ARGB_8888);
@@ -1694,6 +1712,26 @@ jobs:
                       Files.write(out.toPath(), read(in));
                   }
               }
+
+          /** Bir xil matn va fayllar uchun tayyor PDF manzili. */
+          static File cached(File cache, File project, String tex, String engine) throws Exception {
+              java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+              md.update((engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
+              stamp(md, project, "");
+              return new File(cache, "c_" + new java.math.BigInteger(1, md.digest()).toString(16) + ".pdf");
+          }
+
+          static void stamp(java.security.MessageDigest md, File dir, String prefix) throws Exception {
+              File[] files = dir.listFiles();
+              if (files == null) return;
+              java.util.Arrays.sort(files);
+              for (File f : files) {
+                  String path = prefix + f.getName();
+                  if (f.getName().startsWith(".") || path.equals("main.tex") || path.equals("main.pdf")) continue;
+                  if (f.isDirectory()) stamp(md, f, path + "/");
+                  else md.update((path + f.length() + ":" + f.lastModified()).getBytes("UTF-8"));
+              }
+          }
 
               static void add(JSONArray res, File dir, String prefix, long[] size) throws Exception {
                   File[] files = dir.listFiles();
