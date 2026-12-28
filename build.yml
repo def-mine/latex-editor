@@ -1,0 +1,172 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Kod yaratish
+        run: |
+          mkdir -p app/src/main/java/uz/latex
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'uz.latex'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'uz.latex'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1'
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application android:label="LaTeX"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/uz/latex/MainActivity.java <<'EOF'
+          package uz.latex;
+
+          import android.app.Activity;
+          import android.graphics.*;
+          import android.graphics.pdf.PdfRenderer;
+          import android.os.*;
+          import android.widget.*;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+
+          public class MainActivity extends Activity {
+              EditText code;
+              LinearLayout out;
+              Button run;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setFitsSystemWindows(true);
+                  code = new EditText(this);
+                  code.setTypeface(Typeface.MONOSPACE);
+                  code.setText("Salom! \\[ x^2+y^2=z^2 \\]");
+                  run = new Button(this);
+                  run.setText("Rasm");
+                  run.setOnClickListener(v -> start());
+                  out = new LinearLayout(this);
+                  out.setOrientation(LinearLayout.VERTICAL);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(out);
+                  root.addView(code, new LinearLayout.LayoutParams(-1, 0, 1));
+                  root.addView(run);
+                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+                  setContentView(root);
+              }
+
+              void start() {
+                  String tex = "\\documentclass[12pt]{article}\n"
+                      + "\\usepackage{fontspec,amsmath,amssymb}\n"
+                      + "\\usepackage[paperwidth=12cm,paperheight=20cm,margin=8mm]{geometry}\n"
+                      + "\\pagestyle{empty}\n"
+                      + "\\begin{document}\n" + code.getText() + "\n\\end{document}";
+                  run.setEnabled(false);
+                  out.removeAllViews();
+                  new Thread(() -> compile(tex)).start();
+              }
+
+              void compile(String tex) {
+                  try {
+                      JSONObject file = new JSONObject().put("main", true).put("content", tex);
+                      JSONObject body = new JSONObject().put("compiler", "xelatex")
+                          .put("resources", new JSONArray().put(file));
+                      HttpURLConnection c = (HttpURLConnection)
+                          new URL("https://latex.ytotech.com/builds/sync").openConnection();
+                      c.setConnectTimeout(20000);
+                      c.setReadTimeout(90000);
+                      c.setDoOutput(true);
+                      c.setRequestProperty("Content-Type", "application/json");
+                      try (OutputStream os = c.getOutputStream()) {
+                          os.write(body.toString().getBytes("UTF-8"));
+                      }
+                      int status = c.getResponseCode();
+                      if (status >= 300) {
+                          InputStream err = c.getErrorStream();
+                          String log = err == null ? "" : new String(read(err), "UTF-8");
+                          fail("Xato " + status + "\n" + log);
+                          return;
+                      }
+                      File pdf = new File(getCacheDir(), "out.pdf");
+                      try (FileOutputStream f = new FileOutputStream(pdf)) {
+                          f.write(read(c.getInputStream()));
+                      }
+                      try (PdfRenderer r = new PdfRenderer(ParcelFileDescriptor.open(
+                              pdf, ParcelFileDescriptor.MODE_READ_ONLY))) {
+                          for (int i = 0; i < r.getPageCount(); i++) {
+                              try (PdfRenderer.Page p = r.openPage(i)) {
+                                  Bitmap bm = Bitmap.createBitmap(1080,
+                                      1080 * p.getHeight() / p.getWidth(), Bitmap.Config.ARGB_8888);
+                                  bm.eraseColor(Color.WHITE);
+                                  p.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                                  runOnUiThread(() -> {
+                                      ImageView v = new ImageView(this);
+                                      v.setImageBitmap(bm);
+                                      v.setAdjustViewBounds(true);
+                                      v.setPadding(0, 0, 0, 16);
+                                      out.addView(v);
+                                  });
+                              }
+                          }
+                      }
+                      runOnUiThread(() -> run.setEnabled(true));
+                  } catch (Exception e) {
+                      fail(e.toString());
+                  }
+              }
+
+              byte[] read(InputStream in) throws IOException {
+                  ByteArrayOutputStream o = new ByteArrayOutputStream();
+                  byte[] buf = new byte[8192];
+                  for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                  return o.toByteArray();
+              }
+
+              void fail(String message) {
+                  runOnUiThread(() -> {
+                      TextView t = new TextView(this);
+                      t.setText(message);
+                      t.setTextIsSelectable(true);
+                      out.addView(t);
+                      run.setEnabled(true);
+                  });
+              }
+          }
+          EOF
+      - name: APK yig'ish
+        run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latex-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
