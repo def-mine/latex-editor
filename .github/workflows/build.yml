@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 11
-                  versionName '0.11'
+                  versionCode 12
+                  versionName '0.12'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -242,7 +242,9 @@ jobs:
 
               // | belgisi kursor o'rni
               private static final String[] COMMANDS = {
-                  "includegraphics[width=\\linewidth]{|}", "input{|}", "include{|}", "begin{|", "end{|", "usepackage{|}",
+                  "includegraphics[width=\\linewidth]{|}", "displaystyle", "textstyle", "thispagestyle{|}", "pagestyle{|}",
+                  "tg", "ctg", "arctg", "arcctg", "sin", "cos", "arcsin", "arccos", "ln", "lg", "log", "limits", "boxed{|}",
+                  "mid", "ldots", "vdots", "Delta", "sigma", "mu", "phi", "rho", "tau", "textnormal{|}", "rule{|}{}", "hfill", "vfill", "input{|}", "include{|}", "begin{|", "end{|", "usepackage{|}",
                   "bibliography{|}", "addbibresource{|}", "documentclass{|}", "section{|}", "subsection{|}",
                   "subsubsection{|}", "textbf{|}", "textit{|}", "underline{|}", "emph{|}", "item |", "frac{|}{}",
                   "dfrac{|}{}", "sqrt{|}", "sum_{|}^{}", "int_{|}^{}", "lim_{|}", "prod_{|}^{}", "infty", "alpha", "beta",
@@ -259,8 +261,8 @@ jobs:
                   "tikz", "pgfplots", "hyperref", "enumitem", "multicol", "booktabs", "fontspec", "babel", "inputenc",
                   "fontenc", "tcolorbox", "cancel", "mathtools", "siunitx", "wrapfig", "float", "fancyhdr"};
 
-              static Result find(String text, int cursor, File project) {
-                  String head = text.substring(Math.max(0, cursor - 200), cursor);
+              static Result find(CharSequence text, int cursor, File project) {
+                  String head = text.subSequence(Math.max(0, cursor - 200), cursor).toString();
                   String line = head.substring(head.lastIndexOf('\n') + 1);
                   Result r = new Result();
                   Matcher m = ARG.matcher(line);
@@ -278,7 +280,7 @@ jobs:
                           case "bibliography": case "addbibresource": files(project, "", "(?i).*\\.bib", names); file = true; break;
                           case "usepackage": names.addAll(Arrays.asList(PACKAGES)); break;
                           case "begin": names.addAll(Arrays.asList(ENVS)); break;
-                          default: String open = openEnv(text.substring(0, cursor)); if (open != null) names.add(open);
+                          default: String open = openEnv(text.subSequence(0, cursor).toString()); if (open != null) names.add(open);
                       }
                       for (String n : names) {
                           if (n.equals("main.tex") || n.equals("main.pdf")) continue;
@@ -449,6 +451,9 @@ jobs:
               private final java.util.ArrayDeque<Op> undo = new java.util.ArrayDeque<>(), redo = new java.util.ArrayDeque<>();
               private String removed = "";
               private boolean replaying;
+              private int typedAt = -1;
+              private final android.graphics.Rect seen = new android.graphics.Rect();
+              private final android.view.ViewTreeObserver.OnScrollChangedListener scrolled = () -> later(60);
 
               Editor(Context c, String text) {
                   super(c);
@@ -468,19 +473,74 @@ jobs:
                   number.setColor(Ui.t[7]);
                   setText(text);
                   color();
+                  android.graphics.drawable.GradientDrawable cur = new android.graphics.drawable.GradientDrawable();
+                  cur.setColor(Ui.t[3]);
+                  cur.setSize(Math.round(2 * d), 0);
+                  setTextCursorDrawable(cur);
                   addTextChangedListener(new TextWatcher() {
                       public void beforeTextChanged(CharSequence s, int a, int b, int c) {
                           removed = s.subSequence(a, a + b).toString();
                       }
                       public void onTextChanged(CharSequence s, int a, int b, int c) {
                           if (!replaying) record(a, removed, s.subSequence(a, a + c).toString());
+                          typedAt = !replaying && c == b + 1 && s.subSequence(a, a + b).toString().equals(removed) ? a + b : -1;
                       }
                       public void afterTextChanged(Editable s) {
-                          removeCallbacks(paint);
-                          postDelayed(paint, 180);
+                          int at = typedAt;
+                          typedAt = -1;
+                          if (at >= 0) pair(s, at);
+                          later(150);
                           if (changed != null) changed.run();
                       }
                   });
+              }
+
+              private void later(long ms) {
+                  removeCallbacks(paint);
+                  postDelayed(paint, ms);
+              }
+
+              /** $, qavslar, ^ va _ uchun avtomatik juftlash. */
+              private void pair(Editable s, int i) {
+                  char c = s.charAt(i), prev = i > 0 ? s.charAt(i - 1) : 0, next = i + 1 < s.length() ? s.charAt(i + 1) : 0;
+                  boolean escaped = prev == '\\';
+                  if (!escaped && c == next && "$)]}".indexOf(c) >= 0) {   // yopuvchi belgi ustidan o'tish
+                      s.delete(i, i + 1);
+                      setSelection(i + 1);
+                      return;
+                  }
+                  if (c == '{' && next == '}' && (prev == '^' || prev == '_')) {   // ^{ qayta yozilsa
+                      s.delete(i, i + 1);
+                      setSelection(i);
+                      return;
+                  }
+                  String close = null;
+                  if (c == '(') close = escaped ? "\\)" : ")";
+                  else if (c == '[') close = escaped ? "\\]" : "]";
+                  else if (c == '{') close = escaped ? "\\}" : "}";
+                  else if (c == '$' && !escaped) close = "$";
+                  else if ((c == '^' || c == '_') && !escaped && next != '{') {
+                      String line = s.subSequence(Math.max(0, i - 80), i).toString();
+                      line = line.substring(line.lastIndexOf('\n') + 1);
+                      if (c == '_' && line.matches(".*\\\\(label|ref|eqref|input|include|includegraphics|url)[^}]*\\{[^}]*")) return;
+                      close = "{}";
+                  }
+                  if (close == null) return;
+                  s.insert(i + 1, close);
+                  setSelection(close.equals("{}") ? i + 2 : i + 1);
+              }
+
+              @Override
+              protected void onAttachedToWindow() {
+                  super.onAttachedToWindow();
+                  getViewTreeObserver().addOnScrollChangedListener(scrolled);
+                  later(0);
+              }
+
+              @Override
+              protected void onDetachedFromWindow() {
+                  getViewTreeObserver().removeOnScrollChangedListener(scrolled);
+                  super.onDetachedFromWindow();
               }
 
               private void record(int start, String before, String after) {
@@ -530,9 +590,14 @@ jobs:
 
               private void color() {
                   Editable s = getText();
-                  for (ForegroundColorSpan x : s.getSpans(0, s.length(), ForegroundColorSpan.class)) s.removeSpan(x);
-                  if (s.length() > 60000) return;
-                  Matcher m = TOKENS.matcher(s);
+                  Layout l = getLayout();
+                  int from = 0, to = Math.min(s.length(), 4000);
+                  if (l != null && getLocalVisibleRect(seen)) {   // faqat ko'rinib turgan qism bo'yaladi
+                      from = l.getLineStart(l.getLineForVertical(seen.top - seen.height() / 2));
+                      to = l.getLineEnd(l.getLineForVertical(seen.bottom + seen.height() / 2));
+                  }
+                  for (ForegroundColorSpan x : s.getSpans(from, to, ForegroundColorSpan.class)) s.removeSpan(x);
+                  Matcher m = TOKENS.matcher(s).region(from, to).useTransparentBounds(true);
                   while (m.find()) {
                       int c = m.group(1) != null ? Ui.t[5] : m.group(2) != null ? Ui.t[6]
                               : m.group(3) != null ? Ui.t[4] : Ui.t[3];
@@ -545,7 +610,12 @@ jobs:
                   Layout l = getLayout();
                   if (l != null) {
                       CharSequence s = getText();
-                      for (int i = 0, n = 1; i < l.getLineCount(); i++) {
+                      getLocalVisibleRect(seen);
+                      int first = l.getLineForVertical(seen.top - getExtendedPaddingTop());
+                      int last = l.getLineForVertical(seen.bottom);
+                      int n = 1;
+                      for (int k = 0, e = l.getLineStart(first); k < e; k++) if (s.charAt(k) == '\n') n++;
+                      for (int i = first; i <= last; i++) {
                           int start = l.getLineStart(i);
                           if (start == 0 || s.charAt(start - 1) == '\n')
                               c.drawText(String.valueOf(n++), 34 * d, l.getLineBaseline(i) + getExtendedPaddingTop(), number);
@@ -1064,7 +1134,7 @@ jobs:
                   int at = ed.getSelectionStart();
                   android.text.Layout layout = ed.getLayout();
                   if (at < 0 || at != ed.getSelectionEnd() || layout == null || !ed.hasFocus()) return;
-                  Complete.Result r = Complete.find(ed.getText().toString(), at, project);
+                  Complete.Result r = Complete.find(ed.getText(), at, project);
                   if (r.items.isEmpty()) return;
                   int count = Math.min(5, r.items.size());
                   for (int i = 0; i < count; i++) {
@@ -1697,7 +1767,7 @@ jobs:
 
               static void compile(File project, String tex, String engine, int offset, String lineWord, File out)
                       throws Exception {
-                  JSONArray res = new JSONArray().put(new JSONObject().put("main", true).put("content", tex));
+                  JSONArray res = new JSONArray().put(new JSONObject().put("main", true).put("content", prepare(tex)));
                   add(res, project, "", new long[]{0});
                   JSONObject body = new JSONObject().put("compiler", engine).put("resources", res);
                   HttpURLConnection c = (HttpURLConnection)
@@ -1722,7 +1792,7 @@ jobs:
           /** Bir xil matn va fayllar uchun tayyor PDF manzili. */
           static File cached(File cache, File project, String tex, String engine) throws Exception {
               java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
-              md.update((engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
+              md.update(("v2" + engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
               stamp(md, project, "");
               return new File(cache, "c_" + new java.math.BigInteger(1, md.digest()).toString(16) + ".pdf");
           }
@@ -1738,6 +1808,26 @@ jobs:
                   else md.update((path + f.length() + ":" + f.lastModified()).getBytes("UTF-8"));
               }
           }
+
+              /** Shrift nomlarini fayl nomiga o'giradi, tg/ctg kabi funksiyalarni qo'shadi. Qatorlar soni o'zgarmaydi. */
+              static String prepare(String tex) {
+                  Matcher m = Pattern.compile("\\\\set(main|sans|mono)font\\{(TeX Gyre (Termes|Pagella|Heros|Cursor|Bonum|Schola)"
+                          + "|Times New Roman|Arial|Courier New)\\}(?!\\s*\\[)").matcher(tex);
+                  StringBuffer b = new StringBuffer();
+                  while (m.find()) {
+                      String n = m.group(3) != null ? m.group(3).toLowerCase()
+                              : m.group(2).startsWith("Times") ? "termes" : m.group(2).equals("Arial") ? "heros" : "cursor";
+                      m.appendReplacement(b, Matcher.quoteReplacement("\\set" + m.group(1) + "font{texgyre" + n
+                              + "}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]"));
+                  }
+                  m.appendTail(b);
+                  StringBuilder defs = new StringBuilder();
+                  for (String f : new String[]{"tg", "ctg", "arctg", "arcctg", "sh", "ch", "cth", "cosec"})
+                      defs.append("\\providecommand{\\").append(f).append("}{\\mathop{\\mathrm{").append(f).append("}}\\nolimits}");
+                  int at = b.indexOf("\\begin{document}");
+                  if (at >= 0) b.insert(at, defs);
+                  return b.toString();
+              }
 
               static void add(JSONArray res, File dir, String prefix, long[] size) throws Exception {
                   File[] files = dir.listFiles();
@@ -1919,13 +2009,13 @@ jobs:
           /** Mavzular va iPhone uslubidagi elementlar. */
           final class Ui {
               // 0 fon, 1 karta, 2 matn, 3 urg'u, 4 buyruq, 5 izoh, 6 formula, 7 xira, 8 chiziq
-              static final String[] THEME_NAMES = {"Snow", "Midnight", "Dracula", "Aqua", "Nord", "Mint"};
+              static final String[] THEME_NAMES = {"Snow", "Midnight", "Dracula", "Aqua", "Obsidian", "Mint"};
               static final int[][] THEMES = {
                   {0xfff6f8fa, 0xffffffff, 0xff1f2328, 0xff5b5bf0, 0xff0550ae, 0xff6e7781, 0xff953800, 0xff9aa0a6, 0xffe4e7ec},
                   {0xff1a1b26, 0xff24283b, 0xffc0caf5, 0xff7aa2f7, 0xffbb9af7, 0xff6b739c, 0xffff9e64, 0xff5b6287, 0xff2f344d},
                   {0xff282a36, 0xff343746, 0xfff8f8f2, 0xffa478e8, 0xffff79c6, 0xff7080b0, 0xfff1fa8c, 0xff6272a4, 0xff44475a},
                   {0xff04202a, 0xff0a303d, 0xffe0f7fa, 0xff0fa3b1, 0xff5ee6d0, 0xff5f8f99, 0xffffd166, 0xff4f7c87, 0xff12424f},
-                  {0xff2e3440, 0xff3b4252, 0xffeceff4, 0xff5e81ac, 0xff88c0d0, 0xff7b88a1, 0xffebcb8b, 0xff667089, 0xff434c5e},
+                  {0xff000000, 0xff141414, 0xfff2f2f2, 0xff6cb2ff, 0xff6cb2ff, 0xff7a7a7a, 0xffffb86b, 0xff8a8a8a, 0xff2a2a2a},
                   {0xfff1faf8, 0xffffffff, 0xff12332f, 0xff0d9488, 0xff0f6e8c, 0xff6b8a86, 0xffb45309, 0xff90aca8, 0xffd6ede8}};
               static int[] t = THEMES[1];
 
