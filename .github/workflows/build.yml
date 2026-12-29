@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 12
-                  versionName '0.12'
+                  versionCode 13
+                  versionName '0.13'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -452,6 +452,7 @@ jobs:
               private String removed = "";
               private boolean replaying;
               private int typedAt = -1;
+              private boolean pairing;
               private final android.graphics.Rect seen = new android.graphics.Rect();
               private final android.view.ViewTreeObserver.OnScrollChangedListener scrolled = () -> later(60);
 
@@ -483,12 +484,16 @@ jobs:
                       }
                       public void onTextChanged(CharSequence s, int a, int b, int c) {
                           if (!replaying) record(a, removed, s.subSequence(a, a + c).toString());
-                          typedAt = !replaying && c == b + 1 && s.subSequence(a, a + b).toString().equals(removed) ? a + b : -1;
+                          typedAt = !replaying && !pairing && c == b + 1 && s.subSequence(a, a + b).toString().equals(removed) ? a + b : -1;
                       }
                       public void afterTextChanged(Editable s) {
                           int at = typedAt;
                           typedAt = -1;
-                          if (at >= 0) pair(s, at);
+                          if (at >= 0) {
+                              pairing = true;
+                              pair(s, at);
+                              pairing = false;
+                          }
                           later(150);
                           if (changed != null) changed.run();
                       }
@@ -1196,6 +1201,7 @@ jobs:
                   }
                   bar.addView(ui.icon(R.drawable.ic_columns, Ui.t[2], Ui.t[1], this::columns));
                   bar.addView(ui.icon(R.drawable.ic_table, Ui.t[2], Ui.t[1], () -> new TableDialog(this).show()));
+              bar.addView(ui.icon(R.drawable.ic_afisha, Ui.t[2], Ui.t[1], () -> new BoxDialog(this).show()));
                   HorizontalScrollView h = new HorizontalScrollView(this);
                   h.setHorizontalScrollBarEnabled(false);
                   h.addView(bar);
@@ -1219,7 +1225,7 @@ jobs:
                       String s = here ? editor.getText().toString() : new String(Files.readAllBytes(main.toPath()), "UTF-8");
                       if (s.matches("(?s).*(^|\n)[^%\n]*\\\\usepackage(\\[[^\\]]*\\])?\\{[^}]*\\b" + pack + "\\b.*")) return;
                       int at = Math.max(0, s.indexOf("\\begin{document}"));
-                      String line = "\\usepackage{" + pack + "}\n";
+                      String line = (pack.equals("tcolorbox") ? "\\usepackage[most]{" : "\\usepackage{") + pack + "}\n";
                       if (here) {
                           int cur = editor.getSelectionStart();
                           editor.getText().insert(at, line);
@@ -1792,7 +1798,7 @@ jobs:
           /** Bir xil matn va fayllar uchun tayyor PDF manzili. */
           static File cached(File cache, File project, String tex, String engine) throws Exception {
               java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
-              md.update(("v2" + engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
+              md.update(("v3" + engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
               stamp(md, project, "");
               return new File(cache, "c_" + new java.math.BigInteger(1, md.digest()).toString(16) + ".pdf");
           }
@@ -1824,6 +1830,8 @@ jobs:
                   StringBuilder defs = new StringBuilder();
                   for (String f : new String[]{"tg", "ctg", "arctg", "arcctg", "sh", "ch", "cth", "cosec"})
                       defs.append("\\providecommand{\\").append(f).append("}{\\mathop{\\mathrm{").append(f).append("}}\\nolimits}");
+                  int cls = b.indexOf("\\documentclass");
+                  if (cls >= 0) b.insert(cls, "\\PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}\\PassOptionsToPackage{most}{tcolorbox}");
                   int at = b.indexOf("\\begin{document}");
                   if (at >= 0) b.insert(at, defs);
                   return b.toString();
@@ -4192,6 +4200,250 @@ jobs:
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M3,9a13,13 0,0 1,18 0M6,12.5a8.5,8.5 0,0 1,12 0M9,16a4.2,4.2 0,0 1,6 0M12,19.5h0.01M4,3L20,21" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round"/>
           </vector>
+          END_OF_FILE
+      - name: Afisha
+        run: |
+          cat > app/src/main/res/drawable/ic_afisha.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:pathData="M6,4h12a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3H6a3,3 0,0 1,-3 -3V7a3,3 0,0 1,3 -3zM3,9h18"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/BoxDialog.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.app.Dialog;
+          import android.graphics.drawable.GradientDrawable;
+          import android.text.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.function.*;
+
+          /** Afisha (tcolorbox) oynasi. */
+          class BoxDialog {
+              private final MainActivity m;
+              private final Ui ui;
+              private int style, pos, unit, arc = 3;
+              private boolean round = true, titled = true;
+              private String frame = "blue!75!black", back = "blue!5", ink = "white", title = "Sarlavha";
+              private LinearLayout body;
+              private static final String[] STYLES = {"Klassik", "Chap chiziq", "Soyali", "Suzuvchi", "Minimal", "Yumshoq"};
+              private static final String[] BASE = {"red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "violet", "magenta", "brown", "gray"};
+              private static final int[] RGB = {0xff0000, 0xff8000, 0xffff00, 0xbfff00, 0x00ff00, 0x008080, 0x00ffff, 0x0000ff, 0x800080, 0xff00ff, 0xbf8040, 0x808080};
+
+              BoxDialog(MainActivity m) { this.m = m; ui = m.ui; }
+
+              /** xcolor ifodasi (teal!60!blue) rangi; noma'lum bo'lsa 0. */
+              private static int color(String s) {
+                  String[] p = s.trim().split("!");
+                  int c = one(p[0]);
+                  try {
+                      for (int i = 1; i < p.length && c != 0; i += 2) {
+                          float k = Float.parseFloat(p[i]) / 100;
+                          int o = i + 1 < p.length ? one(p[i + 1]) : -1;
+                          if (o == 0) return 0;
+                          int r = 0xff000000;
+                          for (int b = 0; b <= 16; b += 8)
+                              r |= Math.min(255, Math.max(0, Math.round((c >> b & 255) * k + (o >> b & 255) * (1 - k)))) << b;
+                          c = r;
+                      }
+                  } catch (NumberFormatException e) { return 0; }
+                  return c;
+              }
+
+              private static int one(String n) {
+                  if (n.equals("white")) return -1;
+                  if (n.equals("black")) return 0xff000000;
+                  for (int i = 0; i < BASE.length; i++) if (BASE[i].equals(n)) return 0xff000000 | RGB[i];
+                  try { return android.graphics.Color.parseColor(n.toLowerCase()); }
+                  catch (Exception e) { return 0; }
+              }
+
+              private GradientDrawable dot(String name) {
+                  GradientDrawable g = ui.round(color(name), 8);
+                  g.setStroke(ui.dp(1), Ui.t[7]);
+                  return g;
+              }
+
+              private void palette(String current, Consumer<String> set) {
+                  LinearLayout box = ui.column();
+                  box.setBackground(ui.round(Ui.t[0], 22));
+                  box.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+                  Dialog d = ui.window(box, Gravity.BOTTOM, -1);
+                  String[] shades = {"!25", "!55", "", "!75!black", "!50!black"};
+                  for (String shade : shades) {
+                      LinearLayout r = ui.row();
+                      for (String b : BASE) {
+                          View v = new View(m);
+                          v.setBackground(ui.round(color(b + shade), 5));
+                          v.setOnClickListener(x -> { set.accept(b + shade); d.dismiss(); draw(); });
+                          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(30), 1);
+                          lp.setMargins(ui.dp(1), ui.dp(1), ui.dp(1), ui.dp(1));
+                          r.addView(v, lp);
+                      }
+                      box.addView(r);
+                  }
+                  LinearLayout r = ui.row();
+                  View sample = new View(m);
+                  sample.setBackground(dot(current));
+                  r.addView(sample, ui.dp(40), ui.dp(40));
+                  EditText e = input(current, "teal!60!blue, NavyBlue ...", s -> sample.setBackground(dot(s)));
+                  r.addView(e, new LinearLayout.LayoutParams(0, -2, 1));
+                  TextView ok = ui.bold("OK", 16, Ui.t[3]);
+                  ok.setPadding(ui.dp(14), ui.dp(10), ui.dp(8), ui.dp(10));
+                  ok.setOnClickListener(x -> {
+                      String s = e.getText().toString().trim();
+                      if (s.length() > 0) set.accept(s);
+                      d.dismiss();
+                      draw();
+                  });
+                  r.addView(ok);
+                  box.addView(r);
+                  d.show();
+              }
+
+              private EditText input(String s, String hint, Consumer<String> on) {
+                  EditText e = new EditText(m);
+                  e.setText(s);
+                  e.setHint(hint);
+                  e.setSingleLine();
+                  e.setTextSize(15);
+                  e.setTextColor(Ui.t[2]);
+                  e.setHintTextColor(Ui.t[7]);
+                  e.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+                      public void onTextChanged(CharSequence c, int a, int b, int d) { }
+                      public void afterTextChanged(Editable x) { on.accept(x.toString()); }
+                  });
+                  return e;
+              }
+
+              private void segments(String[] names, int on, IntConsumer set) {
+                  LinearLayout r = ui.row();
+                  r.setBackground(ui.round(Ui.t[8], 11));
+                  r.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+                  for (int i = 0; i < names.length; i++) {
+                      int n = i;
+                      TextView v = ui.text(names[i], 13, i == on ? Ui.t[3] : Ui.t[2]);
+                      v.setGravity(Gravity.CENTER);
+                      if (i == on) v.setBackground(ui.round(Ui.t[1], 9));
+                      v.setOnClickListener(x -> { set.accept(n); draw(); });
+                      r.addView(v, new LinearLayout.LayoutParams(0, ui.dp(34), 1));
+                  }
+                  body.addView(r, ui.margins(-1, -2, 0, 8, 0, 0));
+              }
+
+              private LinearLayout line(String name, View end) {
+                  LinearLayout r = ui.row();
+                  r.setGravity(Gravity.CENTER_VERTICAL);
+                  r.setBackground(ui.round(Ui.t[1], 12));
+                  r.setPadding(ui.dp(14), ui.dp(8), ui.dp(12), ui.dp(8));
+                  r.addView(ui.text(name, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
+                  r.addView(end);
+                  body.addView(r, ui.margins(-1, -2, 0, 8, 0, 0));
+                  return r;
+              }
+
+              private void pick(String name, String value, Consumer<String> set) {
+                  View v = new View(m);
+                  v.setBackground(dot(value));
+                  v.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)));
+                  line(name + "  " + value, v).setOnClickListener(x -> palette(value, set));
+              }
+
+              private void toggle(String name, boolean on, Consumer<Boolean> set) {
+                  Switch s = new Switch(m);
+                  s.setChecked(on);
+                  s.setOnCheckedChangeListener((b, c) -> { set.accept(c); body.post(this::draw); });
+                  line(name, s);
+              }
+
+              private void draw() {
+                  body.removeAllViews();
+                  // jonli ko'rinish
+                  TextView p = ui.text((titled ? title + "\n\n" : "") + "Matn", 14, 0xff222222);
+                  GradientDrawable g = ui.round(color(style == 4 ? "white" : back), round ? (unit == 0 ? arc * 3 : arc) : 0);
+                  if (style != 1 && style != 4 && style != 5) g.setStroke(ui.dp(2), color(frame));
+                  p.setBackground(g);
+                  p.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+                  if (titled) {
+                      SpannableString t = new SpannableString(p.getText());
+                      t.setSpan(new android.text.style.BackgroundColorSpan(color(frame)), 0, title.length(), 0);
+                      t.setSpan(new android.text.style.ForegroundColorSpan(color(ink)), 0, title.length(), 0);
+                      p.setText(t);
+                  }
+                  body.addView(p, ui.margins(-1, -2, 0, 0, 0, 0));
+                  segments(new String[]{STYLES[0], STYLES[1], STYLES[2]}, style, i -> style = i);
+                  segments(new String[]{STYLES[3], STYLES[4], STYLES[5]}, style - 3, i -> style = i + 3);
+                  pick("Ramka rangi", frame, s -> frame = s);
+                  if (style < 4) pick("Fon rangi", back, s -> back = s);
+                  toggle("Yumaloq burchak", round, b -> round = b);
+                  if (round) {
+                      line("Radius", input(String.valueOf(arc), "3", s -> {
+                          if (s.matches("\\d{1,2}")) arc = Integer.parseInt(s);
+                      }));
+                      segments(new String[]{"mm", "pt"}, unit, i -> unit = i);
+                  }
+                  toggle("Sarlavha", titled, b -> titled = b);
+                  if (titled) {
+                      line("Nomi", input(title, "Sarlavha", s -> title = s));
+                      segments(new String[]{"Chapda", "O'rtada", "O'ngda"}, pos, i -> pos = i);
+                      pick("Sarlavha rangi", ink, s -> ink = s);
+                  }
+              }
+
+              private String latex(String text) {
+                  String o = style == 1 ? "enhanced,frame hidden,borderline west={3pt}{0pt}{" + frame + "}"
+                          : style == 4 ? "enhanced,frame hidden,colback=white,borderline north={1pt}{0pt}{" + frame
+                                  + "},borderline south={1pt}{0pt}{" + frame + "}"
+                          : style == 5 ? "enhanced,frame hidden,colback=" + frame + "!10"
+                          : "enhanced,colframe=" + frame + (style == 2 ? ",drop fuzzy shadow" : "");
+                  if (style < 4) o += ",colback=" + back;
+                  o += round ? ",arc=" + arc + (unit == 0 ? "mm" : "pt") : ",sharp corners";
+                  if (titled) {
+                      o += ",title={" + title + "},coltitle=" + ink + ",colbacktitle=" + frame + ",fonttitle=\\bfseries";
+                      if (style == 3) o += ",attach boxed title to top " + new String[]{"left", "center", "right"}[pos]
+                              + "={yshift=-\\tcboxedtitleheight/2" + (pos == 1 ? "" : pos == 0 ? ",xshift=4mm" : ",xshift=-4mm")
+                              + "},boxed title style={colback=" + frame + "}";
+                      else o += ",halign title=" + new String[]{"flush left", "center", "flush right"}[pos];
+                  }
+                  return "\\begin{tcolorbox}[" + o + "]\n" + text + "\n\\end{tcolorbox}\n";
+              }
+
+              void show() {
+                  LinearLayout box = ui.column();
+                  box.setBackground(ui.round(Ui.t[0], 22));
+                  box.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(4));
+                  TextView h = ui.bold("Afisha", 17, Ui.t[2]);
+                  h.setGravity(Gravity.CENTER);
+                  h.setPadding(0, 0, 0, ui.dp(10));
+                  box.addView(h);
+                  body = ui.column();
+                  ScrollView sv = new ScrollView(m);
+                  sv.addView(body);
+                  box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+                  LinearLayout buttons = ui.row();
+                  box.addView(buttons);
+                  Dialog d = ui.window(box, Gravity.CENTER, -1);
+                  TextView no = ui.text("Bekor qilish", 16, Ui.t[3]), yes = ui.bold("Qo'shish", 16, Ui.t[3]);
+                  for (TextView v : new TextView[]{no, yes}) {
+                      v.setGravity(Gravity.CENTER);
+                      buttons.addView(v, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+                  }
+                  no.setOnClickListener(x -> d.dismiss());
+                  yes.setOnClickListener(x -> {
+                      int a = Math.max(0, m.editor.getSelectionStart()), b = Math.max(a, m.editor.getSelectionEnd());
+                      String inner = a < b ? m.editor.getText().subSequence(a, b).toString() : "Matn";
+                      String code = latex(inner);
+                      if (a > 0 && m.editor.getText().charAt(a - 1) != '\n') code = "\n" + code;
+                      m.editor.insert(a, b, code, code.length());
+                      m.need("tcolorbox");
+                      d.dismiss();
+                  });
+                  draw();
+                  d.show();
+                  d.getWindow().setLayout(-1, m.getResources().getDisplayMetrics().heightPixels * 85 / 100);
+              }
+          }
           END_OF_FILE
       - name: APK yig'ish
         run: gradle :app:assembleDebug
