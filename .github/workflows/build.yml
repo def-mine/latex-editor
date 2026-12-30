@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 16
-                  versionName '0.16'
+                  versionCode 18
+                  versionName '0.18'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -2076,7 +2076,7 @@ jobs:
                   {0xff1a1b26, 0xff24283b, 0xffc0caf5, 0xff7aa2f7, 0xffbb9af7, 0xff6b739c, 0xffff9e64, 0xff5b6287, 0xff2f344d},
                   {0xff282a36, 0xff343746, 0xfff8f8f2, 0xffa478e8, 0xffff79c6, 0xff7080b0, 0xfff1fa8c, 0xff6272a4, 0xff44475a},
                   {0xff04202a, 0xff0a303d, 0xffe0f7fa, 0xff0fa3b1, 0xff5ee6d0, 0xff5f8f99, 0xffffd166, 0xff4f7c87, 0xff12424f},
-                  {0xff000000, 0xff141414, 0xfff2f2f2, 0xff6cb2ff, 0xff6cb2ff, 0xff7a7a7a, 0xffffb86b, 0xff8a8a8a, 0xff2a2a2a},
+                  {0xff000000, 0xff141414, 0xfff2f2f2, 0xff8ac6ff, 0xff8ac6ff, 0xff7a7a7a, 0xffffb86b, 0xff8a8a8a, 0xff2a2a2a},
                   {0xfff1faf8, 0xffffffff, 0xff12332f, 0xff0d9488, 0xff0f6e8c, 0xff6b8a86, 0xffb45309, 0xff90aca8, 0xffd6ede8}};
               static int[] t = THEMES[1];
 
@@ -2162,8 +2162,9 @@ jobs:
                   LinearLayout l = row();
                   l.setGravity(Gravity.CENTER);
                   l.setBackground(press(t[3], 16));
-                  l.addView(image(res, -1), dp(22), dp(22));
-                  TextView v = bold(s, 16, -1);
+                  int fg = t == THEMES[4] ? 0xff000000 : -1;
+                  l.addView(image(res, fg), dp(22), dp(22));
+                  TextView v = bold(s, 16, fg);
                   v.setPadding(dp(8), 0, 0, 0);
                   l.addView(v);
                   l.setOnClickListener(x -> run.run());
@@ -5617,7 +5618,7 @@ jobs:
                               paint.addView(mark, mp);
                               tile.addView(paint, -1, ui.dp(62));
                               TextView name = ui.text("", 13, Ui.t[2]);
-                              name.setTypeface(kit.roman());
+                              name.setTypeface(m.getResources().getFont(R.font.lm_bold));
                               name.setGravity(Gravity.CENTER);
                               name.setSingleLine();
                               name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
