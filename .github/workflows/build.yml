@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 27
-                  versionName '0.27'
+                  versionCode 28
+                  versionName '0.28'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -3825,7 +3825,7 @@ jobs:
                       if (line.startsWith("\\tcbuselibrary") && s.contains(line.trim())) return 0;
                       int at = s.indexOf("\\begin{document}");
                       if (at < 0) {
-                      // \begin{document} bo'lmasa: oxirgi \usepackage qatoridan keyin
+                      // hujjat boshi bo'lmasa: oxirgi usepackage qatoridan keyin
                       java.util.regex.Matcher x = java.util.regex.Pattern.compile(
                               "(?m)^[ \\t]*\\\\(documentclass|usepackage|usetikzlibrary|tcbuselibrary|definecolor)\\b.*(\\n|$)").matcher(s);
                       at = 0;
