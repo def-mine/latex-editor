@@ -26,6 +26,9 @@ jobs:
           END_OF_FILE
           cat > app/build.gradle <<'END_OF_FILE'
           plugins { id 'com.android.application' version '8.7.3' }
+          // foydalanuvchiga ko'rinadigan versiya nomi va chiqqan sanasi: yangi versiyada shu ikki qator o'zgaradi
+          def versiya = 'Alpha'
+          def sana = '2027-01-01'
           // har yig'ishda oshadi: yangi APK eskisining ustiga o'rnatiladi
           def number = 37 + ((System.getenv('GITHUB_RUN_NUMBER') ?: '0') as int)
           android {
@@ -36,7 +39,8 @@ jobs:
                   minSdk 30
                   targetSdk 34
                   versionCode number
-                  versionName '0.' + number
+                  versionName versiya
+                  resValue 'string', 'released', sana
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -302,8 +306,9 @@ jobs:
                           case "begin": names.addAll(Arrays.asList(ENVS)); break;
                           default: String open = openEnv(text.subSequence(0, cursor).toString()); if (open != null) names.add(open);
                       }
+                      String main = file ? Store.main(project).getName() : "";
                       for (String n : names) {
-                          if (n.equals("main.tex") || n.equals("main.pdf")) continue;
+                          if (file && (n.equals(main) || n.equals("main.pdf"))) continue;
                           if (!n.toLowerCase().contains(typed.toLowerCase())) continue;
                           String shown = n;
                           if ((kind.equals("input") || kind.equals("include") || kind.equals("bibliography"))
@@ -740,6 +745,14 @@ jobs:
               static String t(String k) { return M.containsKey(k) ? M.get(k)[lang] : k; }
 
               static {
+                      a("share_zip", "ZIP qilib ulashish", "Share as ZIP", "Поделиться как ZIP");
+                      a("a_info", "Ilova haqida", "About", "О приложении");
+                      a("motto", "Bitiklaringizni LaTeX muhitida muhrlang!", "Your writing, sealed in LaTeX!", "Ваши тексты в среде LaTeX!");
+                      a("version", "Versiya", "Version", "Версия");
+                      a("updated", "Oxirgi yangilanish", "Last updated", "Последнее обновление");
+                      a("creator", "Yaratuvchi", "Created by", "Автор");
+                      a("news", "Eng so‘nggi yangilanishlar uchun", "For the latest updates", "Самые свежие обновления");
+                      a("bot", "Telegram botga o‘tish", "Open the Telegram bot", "Открыть Telegram-бота");
                       a("a_search", "Qidirish", "Find", "Найти");
                       a("a_up", "Oldingisi", "Previous", "Предыдущее");
                       a("a_down", "Keyingisi", "Next", "Следующее");
@@ -933,8 +946,8 @@ jobs:
                   a("save_images", "Rasmlarni saqlash", "Save images", "Сохранить картинки");
                   a("saved", "Saqlandi", "Saved", "Сохранено");
                   a("no_app", "Bu faylni ochadigan ilova yo‘q", "No app can open this file", "Нет приложения для этого файла");
-                  a("main_fixed", "main.tex bosh papkada qolishi kerak", "main.tex must stay in the root folder",
-                          "main.tex должен оставаться в корне");
+                  a("main_fixed", "Asosiy fayl bosh papkada qolishi kerak", "The main file must stay in the root folder",
+                              "Главный файл должен оставаться в корне");
               }
           }
           END_OF_FILE
@@ -1223,6 +1236,7 @@ jobs:
                   LinearLayout top = ui.row();
                   top.setPadding(ui.dp(20), ui.dp(18), ui.dp(12), ui.dp(10));
                   top.addView(ui.bold(L.t("projects"), 30, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
+                  top.addView(ui.icon(R.drawable.ic_info, Ui.t[2], Ui.t[1], () -> new About(this).show()));
                   ImageView flag = ui.icon(FLAGS[L.lang], 0, Ui.t[1], this::languages);
                   flag.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
                   top.addView(flag);
@@ -1299,7 +1313,7 @@ jobs:
                   r.addView(ui.image(R.drawable.ic_right, Ui.t[7]), ui.dp(20), ui.dp(20));
                   r.setOnClickListener(x -> {
                       project = folder = d;
-                      current = new File(d, "main.tex");
+                      current = Store.main(d);
                       expanded.clear();
                       if (!edit()) project = null;
                   });
@@ -1381,10 +1395,11 @@ jobs:
               }
 
               void manage(File f, Runnable refresh) {
-                  if (project != null && f.equals(new File(project, "main.tex"))) { toast(L.t("main_fixed")); return; }
-                  ui.sheet(f.getName(),
-                      new Ui.Item(R.drawable.ic_pencil, Ui.t[2], L.t("rename"), false, () ->
+                  boolean dir = f.isDirectory(), main = project != null && f.equals(new File(project, "main.tex"));
+                  List<Ui.Item> items = new ArrayList<>();
+                  if (!main) items.add(new Ui.Item(R.drawable.ic_pencil, Ui.t[2], L.t("rename"), false, () ->
                           ui.alert(L.t("rename"), null, f.getName(), L.t("cancel"), L.t("ok"), Ui.t[3], n -> {
+                              if (n.equals(f.getName())) return;
                               File to = child(f.getParentFile(), n);
                               if (to == null) return;
                               if (!save()) return;
@@ -1398,8 +1413,9 @@ jobs:
                                   }
                               }
                               refresh.run();
-                          })),
-                      new Ui.Item(R.drawable.ic_trash, 0xffff453a, L.t("delete"), false, () ->
+                          })));
+                  items.add(new Ui.Item(R.drawable.ic_share, Ui.t[2], L.t(dir ? "share_zip" : "a_share"), false, () -> send(f)));
+                  if (!main) items.add(new Ui.Item(R.drawable.ic_trash, 0xffff453a, L.t("delete"), false, () ->
                           ui.danger(f.getName(), L.t("sure"), L.t("delete"), () -> {
                               boolean inside = current != null && (current.equals(f)
                                       || current.getPath().startsWith(f.getPath() + "/"));
@@ -1407,7 +1423,7 @@ jobs:
                               if (project != null) {
                                   folder = project;
                                   if (inside) {
-                                      current = new File(project, "main.tex");
+                                      current = Store.main(project);
                                       dirty = false;
                                       edit();
                                       return;
@@ -1415,6 +1431,20 @@ jobs:
                               }
                               refresh.run();
                           })));
+                  ui.sheet(f.getName(), items.toArray(new Ui.Item[0]));
+              }
+
+              /** Faylni o'zicha, papka yoki proyektni ZIP qilib ulashadi. */
+              void send(File f) {
+                  if (!save()) return;
+                  File shared = new File(getCacheDir(), Share.DIR), box = new File(shared, String.valueOf(System.currentTimeMillis()));
+                  File out = new File(box, f.isDirectory() ? f.getName() + ".zip" : f.getName());
+                  work(() -> {
+                      Store.trim(shared, 6);
+                      Files.createDirectories(box.toPath());
+                      if (f.isDirectory()) Store.zip(f, out);
+                      else Files.copy(f.toPath(), out.toPath());
+                  }, () -> share(Collections.singletonList(out), Share.mime(out.getName())));
               }
 
               // ---------- Muharrir ----------
@@ -1613,7 +1643,7 @@ jobs:
 
               /** Paketni main.tex preambulasiga bir marta qo'shadi. */
               void need(String pack) {
-                  File main = new File(project, "main.tex");
+                  File main = Store.main(project);
                   try {
                       boolean here = current.equals(main);
                       String s = here ? editor.getText().toString() : Store.read(main);
@@ -1698,7 +1728,7 @@ jobs:
 
               void move(File f, File dir) {
                   if (dir.equals(f.getParentFile()) || dir.equals(f) || dir.getPath().startsWith(f.getPath() + "/")) return;
-                  if (f.equals(new File(project, "main.tex"))) { toast(L.t("main_fixed")); return; }
+                  if (f.equals(Store.main(project))) { toast(L.t("main_fixed")); return; }
                   File to = child(dir, f.getName());
                   if (to == null) return;
                   if (!save()) return;
@@ -1940,7 +1970,7 @@ jobs:
 
               void compile(boolean image) {
                   if (!save()) return;
-                  File main = new File(project, "main.tex");
+                  File main = Store.main(project);
                   String src;
                   try {
                       src = Store.read(main);
@@ -2095,7 +2125,8 @@ jobs:
                       ClipData clip = new ClipData(files.get(0).getName(), new String[]{mime}, new ClipData.Item(uris.get(0)));
                       for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
                       i.setClipData(clip);
-                      startActivity(Intent.createChooser(i, null));
+                      startActivity(Intent.createChooser(i, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                              new ComponentName[]{new ComponentName(this, MainActivity.class)}));
                   } catch (Exception e) { fail(Server.reason(e)); }
               }
 
@@ -2476,19 +2507,18 @@ jobs:
               /** main.tex dan boshqa barcha fayllar, tartib bilan. */
               static List<File> files(File project) {
                   List<File> out = new ArrayList<>();
-                  list(project, project, out);
+                  list(project, project, Store.main(project), out);
                   return out;
               }
 
-              private static void list(File project, File dir, List<File> out) {
+              private static void list(File project, File dir, File main, List<File> out) {
                   File[] files = dir.listFiles();
                   if (files == null) return;
                   Arrays.sort(files);
                   for (File f : files) {
                       if (f.getName().startsWith(".")) continue;
-                      if (f.isDirectory()) { list(project, f, out); continue; }
-                      String p = path(project, f);
-                      if (!p.equals("main.tex") && !p.equals("main.pdf")) out.add(f);
+                      if (f.isDirectory()) { list(project, f, main, out); continue; }
+                      if (!f.equals(main) && !path(project, f).equals("main.pdf")) out.add(f);
                   }
               }
 
@@ -2537,7 +2567,7 @@ jobs:
                       boolean broken = false;
                       for (String dir : dirs) broken |= new File(project, dir + name).isFile();
                       String why = L.t(broken ? "img_bad" : "img_none");
-                      if (found != null) found.add(new Diagnose.Issue(false, why + ": " + name, null, "main.tex", Tex.lines(tex, m.start())));
+                      if (found != null) found.add(new Diagnose.Issue(false, why + ": " + name, null, Store.main(project).getName(), Tex.lines(tex, m.start())));
                       b.append(tex, at, m.start()).append("\\fbox{\\parbox[c][2cm][c]{4cm}{\\centering\\small\\ttfamily ")
                               .append(why).append(":\\newline\\detokenize{").append(name).append("}}}");
                       for (int i = Tex.lines(m.group(), m.group().length()); i > 1; i--) b.append("%\n");
@@ -4560,7 +4590,7 @@ jobs:
               }
 
               private String mainText() throws java.io.IOException {
-                  java.io.File f = new java.io.File(m.project, "main.tex");
+                  java.io.File f = Store.main(m.project);
                   return f.equals(m.current) ? m.editor.getText().toString()
                           : Store.read(f);
               }
@@ -4597,7 +4627,7 @@ jobs:
 
               private void preamble(String block, int rank) {
                   try {
-                      java.io.File main = new java.io.File(m.project, "main.tex");
+                      java.io.File main = Store.main(m.project);
                       String s = mainText();
                       if (rank < 2 && s.contains(block.trim())) return;
                       if (main.equals(m.current)) Preamble.into(m.editor, block, rank);
@@ -4624,7 +4654,7 @@ jobs:
                                     packages(b);
                   for (String line : b.colorDefs().split("\n")) if (!line.isEmpty()) preamble(line + "\n", 1);
                   preamble(b.definition(n).substring(b.colorDefs().length()), 2);
-                  if (new java.io.File(m.project, "main.tex").equals(m.current)) {
+                  if (Store.main(m.project).equals(m.current)) {
                       String s = m.editor.getText().toString();
                       int doc = s.indexOf("\\begin{document}"), sep = s.indexOf(Preamble.SEP);
                       int end = doc >= 0 ? doc + "\\begin{document}".length() : sep + Preamble.SEP.length() + 2;
@@ -5184,7 +5214,7 @@ jobs:
                   e.setTypeface(face);
               }
 
-              private java.io.File mainFile() { return new java.io.File(m.project, "main.tex"); }
+              private java.io.File mainFile() { return Store.main(m.project); }
 
               /** main.tex matni (ochiq bo'lsa, muharrirdagisi). */
               private String mainText() throws java.io.IOException {
@@ -7066,9 +7096,19 @@ jobs:
       - name: Qidiruv, diagnostika va ikonka
         run: |
           mkdir -p app/src/main/res/mipmap-anydpi app/src/main/res/values-v31
+          cat > app/src/main/res/drawable/ic_calendar.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M6,5H18a2,2 0,0 1,2 2V18a2,2 0,0 1,-2 2H6a2,2 0,0 1,-2 -2V7a2,2 0,0 1,2 -2zM8,3V6.5M16,3V6.5M4,10H20" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
           cat > app/src/main/res/drawable/ic_diag.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M4,6l1.4,1.4L8,4.8M4,12.6l1.4,1.4L8,11.4M6,19v0.1M12,6.2H20M12,12.8H20M12,19H20" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_info.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M12,3a9,9 0,1 0,0.01 0zM12,11V16.5M12,7.6v0.1" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
           cat > app/src/main/res/drawable/ic_launcher_back.xml <<'END_OF_FILE'
@@ -7104,6 +7144,16 @@ jobs:
           </group>
           </vector>
           END_OF_FILE
+          cat > app/src/main/res/drawable/ic_person.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M12,4a4,4 0,1 0,0.01 0zM4.5,20c0.6,-3.8 3.6,-6 7.5,-6s6.9,2.2 7.5,6" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_plane.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M20.5,4L3.5,10.8L9.5,13.2M20.5,4L17,19.5L9.5,13.2M20.5,4L9.5,13.2V19.5L12.6,15.8" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
           cat > app/src/main/res/drawable/ic_search.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M10.5,4a6.5,6.5 0,1 0,0.01 0zM15.3,15.3L20,20" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
@@ -7133,6 +7183,196 @@ jobs:
           <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_app</item>
           </style>
           </resources>
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/About.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.animation.*;
+          import android.app.Dialog;
+          import android.content.*;
+          import android.content.pm.PackageInfo;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.view.*;
+          import android.widget.*;
+          import java.time.LocalDate;
+          import java.time.format.*;
+          import java.util.Locale;
+
+          /** "Ilova haqida" oynasi: ikonka, versiya, sana, muallif va Telegram bot tugmasi. */
+          final class About {
+              private static final String BOT = "latex_darslari_bot";
+              private static final String[] MONTHS = {"yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust",
+                      "sentabr", "oktabr", "noyabr", "dekabr"};
+              private final MainActivity m;
+              private final Ui ui;
+
+              About(MainActivity m) { this.m = m; ui = m.ui; }
+
+              private String version() {
+                  try {
+                      PackageInfo p = m.getPackageManager().getPackageInfo(m.getPackageName(), 0);
+                      return p.versionName;
+                  } catch (android.content.pm.PackageManager.NameNotFoundException e) { return "—"; }
+              }
+
+              /** Shu versiya chiqqan kun (app/build.gradle da yoziladi). */
+              static String date(String iso, int lang) {
+                  LocalDate d = LocalDate.parse(iso);
+                  if (lang == 0) return d.getYear() + "-yil " + d.getDayOfMonth() + "-" + MONTHS[d.getMonthValue() - 1];
+                  return DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(lang == 1 ? Locale.US : new Locale("ru")).format(d);
+              }
+
+              private View logo() {
+                  FrameLayout f = new FrameLayout(m);
+                  f.setBackground(ui.round(0xff150b45, 22));
+                  f.setClipToOutline(true);
+                  f.setElevation(ui.dp(16));
+                  f.setOutlineSpotShadowColor(0xffa45cff);
+                  f.setOutlineAmbientShadowColor(0xffa45cff);
+                  // launcher qatlamlari 108 dp, ko'rinadigani o'rtadagi 72 dp
+                  for (int res : new int[]{R.drawable.ic_launcher_back, R.drawable.ic_launcher_front})
+                      f.addView(ui.image(res, 0), new FrameLayout.LayoutParams(ui.dp(144), ui.dp(144), Gravity.CENTER));
+                  return f;
+              }
+
+              private View row(int icon, String name, String value) {
+                  LinearLayout r = ui.row();
+                  r.setPadding(ui.dp(12), ui.dp(11), ui.dp(14), ui.dp(11));
+                  ImageView v = ui.image(icon, Ui.t[3]);
+                  v.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+                  v.setBackground(ui.round(Ui.t[0], 11));
+                  r.addView(v, ui.dp(36), ui.dp(36));
+                  LinearLayout words = ui.column();
+                  words.setPadding(ui.dp(12), 0, 0, 0);
+                  words.addView(ui.text(name, 12.5f, Ui.t[7]));
+                  words.addView(ui.bold(value, 15.5f, Ui.t[2]));
+                  r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+                  return r;
+              }
+
+              private View split() {
+                  View v = ui.line();
+                  v.setLayoutParams(ui.margins(-1, Math.max(1, ui.dp(0.6f)), 60, 0, 0, 0));
+                  return v;
+              }
+
+              void show() {
+                  LinearLayout panel = ui.column();
+                  GradientDrawable sheet = ui.round(Ui.t[0], 30);
+                  sheet.setStroke(Math.max(1, ui.dp(0.8f)), Ui.t[8]);   // qora mavzuda fondan ajralib tursin
+                  panel.setBackground(sheet);
+                  panel.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(16));
+                  View grab = new View(m);
+                  grab.setBackground(ui.round(Ui.t[8], 3));
+                  LinearLayout.LayoutParams g = ui.margins(ui.dp(38), ui.dp(5), 0, 0, 0, 0);
+                  g.gravity = Gravity.CENTER_HORIZONTAL;
+                  panel.addView(grab, g);
+
+                  LinearLayout body = ui.column();
+                  body.setClipChildren(false);
+                  body.setClipToPadding(false);
+                  LinearLayout.LayoutParams lp = ui.margins(ui.dp(96), ui.dp(96), 0, 24, 0, 16);
+                  lp.gravity = Gravity.CENTER_HORIZONTAL;
+                  View logo = logo();
+                  body.addView(logo, lp);
+                  TextView name = ui.text("BiTeX", 32, Ui.t[2]);
+                  name.setTypeface(m.getResources().getFont(R.font.lm_bold));
+                  name.setGravity(Gravity.CENTER);
+                  name.setIncludeFontPadding(false);
+                  body.addView(name);
+                  TextView motto = ui.text(L.t("motto"), 16, Ui.t[7]);
+                  motto.setTypeface(m.getResources().getFont(R.font.lm));
+                  motto.setGravity(Gravity.CENTER);
+                  motto.setPadding(0, ui.dp(6), 0, ui.dp(20));
+                  body.addView(motto);
+
+                  LinearLayout card = ui.column();
+                  card.setBackground(ui.round(Ui.t[1], 18));
+                  card.addView(row(R.drawable.ic_info, L.t("version"), version()));
+                  card.addView(split());
+                  card.addView(row(R.drawable.ic_calendar, L.t("updated"), date(m.getString(R.string.released), L.lang)));
+                  card.addView(split());
+                  card.addView(row(R.drawable.ic_person, L.t("creator"), "Farmonov Suhrobjon"));
+                  body.addView(card);
+
+                  TextView news = ui.text(L.t("news"), 13, Ui.t[7]);
+                  news.setGravity(Gravity.CENTER);
+                  news.setPadding(ui.dp(12), ui.dp(20), ui.dp(12), ui.dp(10));
+                  body.addView(news);
+                  FrameLayout bot = new FrameLayout(m);
+                  body.addView(bot, ui.margins(-1, ui.dp(62), 0, 0, 0, 6));
+
+                  ScrollView sv = new ScrollView(m);
+                  sv.setVerticalScrollBarEnabled(false);
+                  sv.addView(body);
+                  panel.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1));
+                  LinearLayout wrap = ui.column();
+                  wrap.setPadding(ui.dp(10), ui.dp(40), ui.dp(10), ui.dp(12));
+                  wrap.addView(panel);
+                  Dialog d = ui.window(wrap, Gravity.BOTTOM, -1);
+                  Animator shine = button(bot);
+                  d.setOnDismissListener(x -> shine.cancel());
+                  wrap.setTranslationY(ui.dp(120));
+                  wrap.setAlpha(0);
+                  wrap.animate().translationY(0).alpha(1).setDuration(280).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+                  logo.setScaleX(0.6f);
+                  logo.setScaleY(0.6f);
+                  logo.animate().scaleX(1).scaleY(1).setStartDelay(90).setDuration(420)
+                          .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
+              }
+
+              /** Telegram tugmasi: binafsha-ko'k gradient, ustidan vaqti-vaqti bilan yaltirash o'tadi. */
+              private Animator button(FrameLayout f) {
+                  GradientDrawable back = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                          new int[]{0xff7a3cf0, 0xff4f6bf5, 0xff229ed9});
+                  back.setCornerRadius(ui.dp(20));
+                  f.setBackground(back);
+                  f.setClipToOutline(true);
+                  f.setElevation(ui.dp(8));
+                  f.setOutlineSpotShadowColor(0xff5b6cff);
+                  f.setForeground(new android.graphics.drawable.RippleDrawable(
+                          android.content.res.ColorStateList.valueOf(0x33ffffff), null, ui.round(-1, 20)));
+                  View shine = new View(m);
+                  shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00ffffff, 0x4dffffff, 0x00ffffff}));
+                  shine.setRotation(18);
+                  f.addView(shine, new FrameLayout.LayoutParams(ui.dp(60), ui.dp(130), Gravity.CENTER_VERTICAL));
+                  shine.setTranslationX(-ui.dp(120));
+
+                  LinearLayout r = ui.row();
+                  r.setPadding(ui.dp(14), 0, ui.dp(16), 0);
+                  ImageView plane = ui.image(R.drawable.ic_plane, -1);
+                  plane.setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9));
+                  plane.setBackground(ui.round(0x33ffffff, 19));
+                  r.addView(plane, ui.dp(38), ui.dp(38));
+                  LinearLayout words = ui.column();
+                  words.setPadding(ui.dp(12), 0, 0, 0);
+                  words.addView(ui.bold("@" + BOT, 16, -1));
+                  words.addView(ui.text(L.t("bot"), 12, 0xccffffff));
+                  r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+                  r.addView(ui.image(R.drawable.ic_right, -1), ui.dp(20), ui.dp(20));
+                  f.addView(r, -1, -1);
+                  f.setContentDescription("Telegram: @" + BOT);
+                  f.setOnTouchListener((v, e) -> {
+                      int a = e.getActionMasked();
+                      if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90);
+                      else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1).scaleY(1).setDuration(160);
+                      return false;
+                  });
+                  f.setOnClickListener(x -> {
+                      try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/" + BOT))); }
+                      catch (ActivityNotFoundException e) { m.toast(L.t("no_app")); }
+                  });
+                  // 1 qism yaltirash, 2 qism tanaffus
+                  float end = m.getResources().getDisplayMetrics().widthPixels + ui.dp(60);
+                  ObjectAnimator a = ObjectAnimator.ofPropertyValuesHolder(shine, PropertyValuesHolder.ofKeyframe(View.TRANSLATION_X,
+                          Keyframe.ofFloat(0, -ui.dp(120)), Keyframe.ofFloat(0.2f, -ui.dp(120)), Keyframe.ofFloat(0.5f, end), Keyframe.ofFloat(1, end)));
+                  a.setDuration(3600);
+                  a.setRepeatCount(ValueAnimator.INFINITE);
+                  a.start();
+                  return a;
+              }
+          }
           END_OF_FILE
           cat > app/src/main/java/uz/latex/Diagnose.java <<'END_OF_FILE'
           package uz.latex;
@@ -7186,14 +7426,14 @@ jobs:
               }
 
               /** Serverdagi yo'lni proyekt fayliga aylantiradi; paket fayli bo'lsa null. */
-              private static String local(String path) {
+              private static String local(String path, String main) {
                   if (path.startsWith("/")) return null;
                   String p = path.replaceFirst("^\\./", "");
-                  return p.startsWith("__main_document__") ? "main.tex" : p;
+                  return p.startsWith("__main_document__") ? main : p;
               }
 
               /** offset - ilova main.tex boshiga qo'shgan qatorlar. */
-              static List<Issue> log(String raw, int offset) {
+              static List<Issue> log(String raw, int offset, String main) {
                   int last = Math.max(raw.lastIndexOf("This is XeTeX"), raw.lastIndexOf("This is pdfTeX"));
                   List<String> l = join(last > 0 ? raw.substring(last) : raw);
                   boolean settled = raw.contains(MARK), split = false;
@@ -7204,14 +7444,14 @@ jobs:
                       Matcher p = PLACE.matcher(s);
                       boolean placed = p.matches();
                       if (placed || s.startsWith("! ")) {
-                          String text = placed ? p.group(3) : s.substring(2), detail = null, file = placed ? local(p.group(1)) : null;
+                          String text = placed ? p.group(3) : s.substring(2), detail = null, file = placed ? local(p.group(1), main) : null;
                           if (text.contains(MARK) || text.startsWith("==>") || text.startsWith("Emergency stop") && !errors.isEmpty()) continue;
                           int line = placed && file != null ? Integer.parseInt(p.group(2)) : 0;
                           for (int k = i + 1; k < Math.min(l.size(), i + 16); k++) {
                               Matcher q = PLACE.matcher(l.get(k)), a = AT.matcher(l.get(k));
                               boolean other = q.matches();
                               if (other && !placed && q.group(3).startsWith("Emergency stop")) {
-                                  file = local(q.group(1));
+                                  file = local(q.group(1), main);
                                   line = file == null ? 0 : Integer.parseInt(q.group(2));
                                   break;
                               }
@@ -7224,7 +7464,7 @@ jobs:
                               }
                           }
                           if (placed && file == null) text += " (" + new File(p.group(1)).getName() + ")";
-                          if ("main.tex".equals(file)) {
+                          if (main.equals(file)) {
                               line = Math.max(0, line - offset);
                               Matcher at = INPUT.matcher(text);   // matn ichidagi raqam ham foydalanuvchi faylidagidek bo'lsin
                               if (at.find()) text = text.substring(0, at.start(1)) + Math.max(1, Integer.parseInt(at.group(1)) - offset) + text.substring(at.end(1));
@@ -7245,7 +7485,7 @@ jobs:
                           String kind = w.group(1).equals("LaTeX") ? "" : w.group(1).replaceFirst("^\\w+ ", "") + ": ";
                           boolean known = !split && line > 0;
                           warnings.add(new Issue(false, kind + INPUT.matcher(text).replaceAll("").trim(), null,
-                                  known ? "main.tex" : null, known ? line : 0));
+                                  known ? main : null, known ? line : 0));
                       } else if (c.matches()) warnings.add(new Issue(false, L.t("d_glyph") + ": " + c.group(1), c.group(2).trim(), null, 0));
                   }
                   List<Issue> out = new ArrayList<>(errors);
@@ -7294,16 +7534,16 @@ jobs:
               }
 
               /** main.tex va u chaqirgan .tex fayllar. */
-              static List<Issue> source(File project, String main) {
+              static List<Issue> source(File project, String name, String text) {
                   List<Issue> out = new ArrayList<>();
-                  walk(project, "main.tex", main, out, new HashSet<>());
+                  walk(project, name, text, out, new HashSet<>());
                   return out;
               }
 
               private static void walk(File project, String name, String text, List<Issue> out, Set<String> seen) {
                   if (!seen.add(name) || seen.size() > 60) return;
                   String m = Tex.mask(text);
-                  scan(name, undefine(m), out);
+                  scan(name, undefine(m), out, seen.size() == 1);
                   Matcher x = INCLUDE.matcher(m);
                   while (x.find()) {
                       String n = x.group(1).trim();
@@ -7315,11 +7555,11 @@ jobs:
                   }
               }
 
-              static void scan(String name, String m, List<Issue> out) {
+              static void scan(String name, String m, List<Issue> out, boolean main) {
                   Deque<Open> braces = new ArrayDeque<>(), envs = new ArrayDeque<>();
                   int line = 1, dollar = 0, from = 0, extra = 0, count = out.size();
                   boolean body = m.contains("\\begin{document}");
-                  if (name.equals("main.tex") && m.contains("\\documentclass") && !body)
+                  if (main && m.contains("\\documentclass") && !body)
                       out.add(new Issue(false, L.t("d_nobegin"), null, name, 0));
                   for (int i = 0; i < m.length() && out.size() - count < LIMIT; i++) {
                       char c = m.charAt(i);
@@ -7547,9 +7787,9 @@ jobs:
 
                   LinearLayout b = ui.row();
                   one = button(L.t("find_one"), Ui.t[3], this::replace);
-                  every = button(L.t("find_all"), RED, this::ask);
-                  b.addView(one, new LinearLayout.LayoutParams(0, ui.dp(44), 1));
-                  LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, ui.dp(44), 1);
+                  every = button(L.t("find_all"), Ui.t[3], this::ask);
+                  b.addView(one, new LinearLayout.LayoutParams(0, ui.dp(44), 2));
+                  LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, ui.dp(44), 3);   // yozuvi uzunroq
                   second.leftMargin = ui.dp(8);
                   b.addView(every, second);
                   view.addView(b, ui.margins(-1, -2, 0, 10, 0, 0));
@@ -7579,8 +7819,9 @@ jobs:
               private TextView button(String s, int color, Runnable run) {
                   TextView v = ui.bold(s, 14.5f, color);
                   v.setGravity(Gravity.CENTER);
-                  v.setSingleLine();
-                  v.setEllipsize(TextUtils.TruncateAt.END);
+                  v.setMaxLines(1);
+                  // tor ekran yoki yirik shriftda yozuv qirqilmaydi, kichrayadi
+                  v.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
                   v.setPadding(ui.dp(8), 0, ui.dp(8), 0);
                   v.setBackground(ui.press(Ui.t[0], 12));
                   v.setOnClickListener(x -> run.run());
@@ -7870,7 +8111,7 @@ jobs:
               private final Ui ui;
               private final File project;
               private final Tex.Doc doc;
-              private final String engine;
+              private final String engine, main;
               private final Server.Call call;
               final Set<String> skipped = Collections.synchronizedSet(new LinkedHashSet<>());
               private volatile List<Diagnose.Issue> source = new ArrayList<>();
@@ -7888,6 +8129,7 @@ jobs:
                   this.project = project;
                   this.doc = doc;
                   this.engine = engine;
+                  main = Store.main(project).getName();
                   this.call = call;
               }
 
@@ -7896,12 +8138,12 @@ jobs:
                   List<Diagnose.Issue> found = new ArrayList<>();
                   try {
                       Server.placeholders(text, project, found);
-                      found.addAll(Diagnose.source(project, text));
+                      found.addAll(Diagnose.source(project, main, text));
                   } catch (RuntimeException e) { android.util.Log.w("BiTeX", e); }
                   source = found;
               }
 
-              void log(String log) { server = Diagnose.log(log, doc.offset); }
+              void log(String log) { server = Diagnose.log(log, doc.offset, main); }
 
               int errors() {
                   int n = 0;
@@ -7962,7 +8204,7 @@ jobs:
                       String why = L.t("d_none");
                       try {
                           String log = Server.log(project, doc.text, engine, call);
-                          if (log != null) got = Diagnose.log(log, doc.offset);
+                          if (log != null) got = Diagnose.log(log, doc.offset, main);
                       } catch (Exception | OutOfMemoryError e) { why = Server.reason(e); }
                       List<Diagnose.Issue> found = got;
                       String reason = why;
@@ -8099,6 +8341,12 @@ jobs:
                           .appendPath(f.getParentFile().getName()).appendPath(f.getName()).build();
               }
 
+              static String mime(String name) {
+                  String type = android.webkit.MimeTypeMap.getSingleton()
+                          .getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase());
+                  return type == null ? "application/octet-stream" : type;
+              }
+
               private File file(Uri u) throws FileNotFoundException {
                   List<String> p = u.getPathSegments();
                   try {
@@ -8113,7 +8361,7 @@ jobs:
               @Override public boolean onCreate() { return true; }
 
               @Override public String getType(Uri u) {
-                  return String.valueOf(u.getLastPathSegment()).endsWith(".png") ? "image/png" : "application/pdf";
+                  return mime(String.valueOf(u.getLastPathSegment()));
               }
 
               @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -8187,6 +8435,42 @@ jobs:
                       }
                       Files.move(tmp.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                   } finally { tmp.delete(); }
+              }
+
+              /** Kompilyatsiya qilinadigan fayl: main.tex, u bo'lmasa \\documentclass bor (yoki birinchi) .tex. */
+              static File main(File project) {
+                  File usual = new File(project, "main.tex"), first = null;
+                  if (usual.isFile()) return usual;
+                  File[] all = project.listFiles((d, n) -> n.toLowerCase().endsWith(".tex") && !n.startsWith("."));
+                  if (all == null) return usual;
+                  java.util.Arrays.sort(all);
+                  for (File f : all) {
+                      if (first == null) first = f;
+                      try { if (Tex.mask(read(f)).contains("\\documentclass")) return f; }
+                      catch (IOException e) { continue; }
+                  }
+                  return first == null ? usual : first;
+              }
+
+              /** Papka mazmuni ZIP ildiziga tushadi: Overleaf va boshqa muharrirlar shunday ochadi. */
+              static void zip(File dir, File to) throws IOException {
+                  try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(
+                          new BufferedOutputStream(new FileOutputStream(to), 1 << 16), UTF)) { pack(z, dir, ""); }
+              }
+
+              private static void pack(java.util.zip.ZipOutputStream z, File dir, String path) throws IOException {
+                  File[] list = dir.listFiles();
+                  if (list == null) throw new IOException(dir.getName());
+                  java.util.Arrays.sort(list);
+                  for (File f : list) {
+                      if (f.getName().startsWith(".")) continue;
+                      java.util.zip.ZipEntry e = new java.util.zip.ZipEntry(path + f.getName() + (f.isDirectory() ? "/" : ""));
+                      e.setTime(f.lastModified());
+                      z.putNextEntry(e);
+                      if (!f.isDirectory()) Files.copy(f.toPath(), z);
+                      z.closeEntry();
+                      if (f.isDirectory()) pack(z, f, path + f.getName() + "/");
+                  }
               }
 
               static File free(File dir, String name) {
