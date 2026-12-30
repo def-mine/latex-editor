@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 29
-                  versionName '0.29'
+                  versionCode 30
+                  versionName '0.30'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -3085,10 +3085,11 @@ jobs:
                   if (style == SHADOW) {
             o.append(",\n  interior style={top color=").append(backExpr()).append(", bottom color=").append(lowExpr()).append("}");
             if (titled && grad)
-                          o.append(",\n  underlay={\\begin{tcbclipframe}\\foreach \\i [evaluate=\\i as \\p using int(100-\\i*100/16)] in {0,...,15}")
-                                  .append("{\\shade[left color=").append(mix(accent, 70, "black")).append("!\\p!").append(backExpr())
-                                  .append(", right color=").append(mix(accent, 70, "white")).append("!\\p!").append(backExpr())
-                                  .append("] ([yshift=3pt-\\i*0.5pt]interior.north west) rectangle ([yshift=2.4pt-\\i*0.5pt]interior.north east);}\\end{tcbclipframe}}");
+                          o.append(",\n  underlay={\\begin{tcbclipframe}\\colorlet{lvl}{").append(mix(accent, 70, "black"))
+                                  .append("}\\colorlet{lvr}{").append(mix(accent, 70, "white")).append("}\\colorlet{lvbg}{").append(backExpr())
+                                  .append("}\\foreach \\i [evaluate=\\i as \\p using int(100-\\i*100/16)] in {0,...,15}")
+                                  .append("{\\shade[left color=lvl!\\p!lvbg, right color=lvr!\\p!lvbg]")
+                                  .append(" ([yshift=3pt-\\i*0.5pt]interior.north west) rectangle ([yshift=2.4pt-\\i*0.5pt]interior.north east);}\\end{tcbclipframe}}");
                       else if (titled)
                 o.append(",\n  underlay={\\begin{tcbclipframe}\\shade[top color=").append(mix(accent, 100, null))
                         .append(", bottom color=").append(backExpr())
