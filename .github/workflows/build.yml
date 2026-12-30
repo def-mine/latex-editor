@@ -1812,32 +1812,34 @@ jobs:
                       hideKeys();
                       result = true;
                       LinearLayout root = screen();
-                      root.addView(bar(f.getName()));
-                      root.addView(viewer(new ZoomView(this, pages[0], 0), pages[0].count()), new LinearLayout.LayoutParams(-1, 0, 1));
+                      LinearLayout top = bar(f.getName());
+                      root.addView(top);
+                      root.addView(paged(top, new ZoomView(this, pages[0], 0), pages[0].count()), new LinearLayout.LayoutParams(-1, 0, 1));
                       show(root);
                   });
               }
 
-              /** Sahifalar ustida, yuqori o'ng burchakda "3 / 12" belgisi; bosilsa sahifa tanlanadi. */
-              private View viewer(ZoomView z, int count) {
-                  FrameLayout f = new FrameLayout(this);
-                  f.addView(z);
-                  TextView pill = ui.bold("1 / " + count, 13, Ui.t[2]);
+              /** Sarlavha qatorining o'ng chetida "3 / 12" tugmasi; bosilsa sahifa tanlanadi. Sahifaning o'zini to'smaydi. */
+              private ZoomView paged(LinearLayout bar, ZoomView z, int count) {
+                  TextView title = (TextView) bar.getChildAt(1);
+                  title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                  title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+                  TextView pill = ui.bold("1 / " + count, 14, count > 1 ? Ui.t[2] : Ui.t[7]);
                   pill.setGravity(Gravity.CENTER);
-                  pill.setPadding(ui.dp(14), 0, ui.dp(14), 0);
-                  pill.setMinWidth(ui.dp(56));
-                  pill.setBackground(ui.press((Ui.t[1] & 0xffffff) | 0xeb000000, 17));
-                  pill.setElevation(ui.dp(4));
-                  pill.setContentDescription(L.t("go_page") + ": 1 / " + count);
+                  pill.setSingleLine();
+                  pill.setPadding(ui.dp(16), 0, ui.dp(16), 0);
+                  pill.setMinWidth(ui.dp(68));
                   z.paged = () -> {
                       pill.setText((z.page() + 1) + " / " + count);
                       pill.setContentDescription(L.t("go_page") + ": " + pill.getText());
                   };
-                  if (count > 1) pill.setOnClickListener(x -> goTo(z, count));
-                  FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, ui.dp(34), Gravity.TOP | Gravity.END);
-                  p.setMargins(0, ui.dp(12), ui.dp(14), 0);
-                  f.addView(pill, p);
-                  return f;
+                  z.paged.run();
+                  if (count > 1) {
+                      pill.setBackground(ui.glass(19));
+                      pill.setOnClickListener(x -> goTo(z, count));
+                  }
+                  bar.addView(pill, ui.margins(-2, ui.dp(38), 8, 0, 11, 0));
+                  return z;
               }
 
               /** iOS g'ildiragi bilan sahifa tanlash; raqamni bosib yozsa ham bo'ladi. */
@@ -1984,7 +1986,8 @@ jobs:
 
                   result = true;
                   LinearLayout root = screen();
-                  root.addView(bar(image ? "PNG" : "PDF"));
+                  LinearLayout top = bar(image ? "PNG" : "PDF");
+                  root.addView(top);
                   LinearLayout out = ui.column();
                   out.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4));
                   ProgressBar progress = new ProgressBar(this);
@@ -2059,7 +2062,7 @@ jobs:
                               int reference = image ? (int) (12 / 2.54 * 72 * Render.SCALE) + 2 * Render.PAD : 0;
                               int place = root.indexOfChild(sv);
                               root.removeView(sv);
-                              root.addView(viewer(new ZoomView(this, shown, reference), shown.count()), place, new LinearLayout.LayoutParams(-1, 0, 1));
+                              root.addView(paged(top, new ZoomView(this, shown, reference), shown.count()), place, new LinearLayout.LayoutParams(-1, 0, 1));
                               LinearLayout foot = ui.row();
                               foot.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
                               foot.addView(ui.action(R.drawable.ic_download, L.t(image ? "save_images" : "download_pdf"),
@@ -2741,7 +2744,7 @@ jobs:
                       k.drawText(name, left + 22 * u, h + 20 * u, p);
                       p.setColor(c[3]);
                       k.drawCircle(cx, cy, 8 * u, p);
-                      p.setColor(c == Ui.THEMES[4] ? 0xff000000 : 0xffffffff);
+                      p.setColor(Ui.on(c));
                       p.setStyle(Paint.Style.STROKE);
                       p.setStrokeWidth(2 * u);
                       p.setStrokeCap(Paint.Cap.ROUND);
@@ -2781,9 +2784,9 @@ jobs:
               static final String[] THEME_NAMES = {"Snow", "Midnight", "Dracula", "Aqua", "Obsidian", "Mint"};
               static final int[][] THEMES = {
                   {0xfff6f8fa, 0xffffffff, 0xff1f2328, 0xff5b5bf0, 0xff0550ae, 0xff6e7781, 0xff953800, 0xff9aa0a6, 0xffe4e7ec},
-                  {0xff1a1b26, 0xff24283b, 0xffc0caf5, 0xff7aa2f7, 0xffbb9af7, 0xff6b739c, 0xffff9e64, 0xff5b6287, 0xff2f344d},
-                  {0xff282a36, 0xff343746, 0xfff8f8f2, 0xffa478e8, 0xffff79c6, 0xff7080b0, 0xfff1fa8c, 0xff6272a4, 0xff44475a},
-                  {0xff04202a, 0xff0a303d, 0xffe0f7fa, 0xff0fa3b1, 0xff5ee6d0, 0xff5f8f99, 0xffffd166, 0xff4f7c87, 0xff12424f},
+                  {0xff10111a, 0xff1a1d2c, 0xffc0caf5, 0xff7aa2f7, 0xffbb9af7, 0xff7a82ad, 0xffff9e64, 0xff717aa3, 0xff282c42},
+                  {0xff1a1926, 0xff282738, 0xfff8f8f2, 0xffa97ff0, 0xffff79c6, 0xff7f8dbd, 0xfff1fa8c, 0xff7b86ba, 0xff3a394e},
+                  {0xff02131a, 0xff08242e, 0xffe0f7fa, 0xff12afbd, 0xff5ee6d0, 0xff6a9ca6, 0xffffd166, 0xff5f929e, 0xff103845},
                   {0xff000000, 0xff141414, 0xfff2f2f2, 0xff00c6ff, 0xff00c6ff, 0xff7a7a7a, 0xffffb86b, 0xff8a8a8a, 0xff2a2a2a},
                   {0xfff1faf8, 0xffffffff, 0xff12332f, 0xff0d9488, 0xff0f6e8c, 0xff6b8a86, 0xffb45309, 0xff90aca8, 0xffd6ede8}};
               static int[] t = THEMES[1];
@@ -2803,6 +2806,17 @@ jobs:
               /** Bosilganda to'lqin effekti bor fon. */
               Drawable press(int color, int radius) {
                   return new RippleDrawable(ColorStateList.valueOf(0x33888888), round(color, radius), round(-1, radius));
+              }
+
+              /** Shaffof shisha tugma: mavzu matni rangidan, ingichka yorug' cheti bilan. */
+              Drawable glass(int radius) {
+                  int c = t[2] & 0xffffff;
+                  boolean light = Color.luminance(t[0]) > 0.5f;
+                  GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, 
+                          new int[]{c | (light ? 0x0c000000 : 0x2e000000), c | (light ? 0x16000000 : 0x1c000000)});
+                  d.setCornerRadius(dp(radius));
+                  d.setStroke(Math.max(1, dp(0.8f)), c | (light ? 0x1e000000 : 0x38000000));
+                  return new RippleDrawable(ColorStateList.valueOf(0x33888888), d, round(-1, radius));
               }
 
               android.graphics.Typeface font(boolean strong) {
@@ -2831,8 +2845,10 @@ jobs:
                   return v;
               }
 
-              /** Urg'u rangi ustidagi yozuv: och urg'uli mavzuda qora. */
-              static int on() { return t == THEMES[4] ? 0xff000000 : -1; }
+              /** Urg'u rangi ustidagi yozuv: tungi mavzularda urg'u och, shuning uchun qora. */
+              static int on() { return on(t); }
+
+              static int on(int[] theme) { return Color.luminance(theme[0]) > 0.5f ? -1 : 0xff0c0d14; }
 
               /** Ekran o'quvchi uchun tugma nomi: ic_undo -> "a_undo" matni. */
               private String label(int res) { return L.t(a.getResources().getResourceEntryName(res).replaceFirst("^ic_", "a_")); }
@@ -7120,7 +7136,8 @@ jobs:
           <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
           <path android:pathData="M71.34 63.49C71.34 59.03 67.67 56.88 63.47 56.51C70.66 55.15 74.13 50.58 74.13 46.44C74.13 41.45 69.56 39.3 64.05 39.3H44.11C43.22 39.3 42.27 39.3 42.27 40.82C42.27 41.77 43.16 41.77 43.95 41.77H45.1C45.68 41.77 47.05 41.82 47.68 41.87L40.17 71.89C39.96 72.62 39.91 72.68 38.97 72.73C38.34 72.78 37.5 72.83 36.87 72.83H35.71C34.82 72.83 33.87 72.83 33.87 74.36C33.87 75.3 34.77 75.3 35.55 75.3H56.55C66.52 75.3 71.34 68.43 71.34 63.49ZM67.2 46.07C67.2 50.06 64.36 55.62 58.12 55.62H50.83L54.08 42.61C54.29 41.82 54.34 41.77 55.97 41.77H62.84C63.89 41.77 67.2 41.77 67.2 46.07ZM64.26 62.44C64.26 66.59 61.79 72.83 55.18 72.83H47.78C47.31 72.83 46.94 72.83 46.57 72.78L50.35 57.51H59.48C60.69 57.51 64.26 57.51 64.26 62.44Z" android:fillColor="#FFFFFFFF"/>
           <path android:pathData="M38.87,43.68C41.17,42.24 45.82,41.05 50.74,40.11C57.09,38.84 63.08,38.99 68.4,39.82C65.96,40.88 61.31,40.73 56.5,41.21C50.67,41.76 43.93,43.26 40.15,45.67C39.58,45.93 38.89,45.76 38.87,45.02Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="39.7" android:startY="45.6" android:endX="66.2" android:endY="40.1" android:startColor="#FF6B34E0" android:endColor="#FFB98BFF"/></aapt:attr></path>
-          <path android:pathData="M38.87,43.68C38.88,41.33 37.86,38.06 38.25,36.49C38.63,34.97 40.03,33.92 41.73,33C43.72,31.99 45.54,30.74 48.08,29.96L53.38,28.47C55.1,28.03 56.72,28.23 58.27,28.75C61.66,29.93 64.46,32.14 65.98,34.09C66.94,35.6 67.53,37.93 68.4,39.82C63.08,38.99 57.09,38.84 50.74,40.11C45.82,41.05 41.17,42.24 38.87,43.68Z" android:strokeColor="#FFC9A6FF" android:strokeWidth="1" android:strokeLineJoin="round"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="49.0" android:startY="28.4" android:endX="53.1" android:endY="41.5" android:startColor="#FF2A1A66" android:endColor="#FF0B0728"/></aapt:attr></path>
+          <path android:pathData="M38.87,43.68C38.88,41.33 37.86,38.06 38.25,36.49C38.63,34.97 40.03,33.92 41.73,33C43.72,31.99 45.54,30.74 48.08,29.96L53.38,28.47C55.1,28.03 56.72,28.23 58.27,28.75C61.66,29.93 64.46,32.14 65.98,34.09C66.94,35.6 67.53,37.93 68.4,39.82C63.08,38.99 57.09,38.84 50.74,40.11C45.82,41.05 41.17,42.24 38.87,43.68Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="49.0" android:startY="28.4" android:endX="53.1" android:endY="41.5" android:startColor="#FF2A1A66" android:endColor="#FF0B0728"/></aapt:attr></path>
+          <path android:pathData="M38.87,43.68C38.88,41.33 37.86,38.06 38.25,36.49C38.63,34.97 40.03,33.92 41.73,33C43.72,31.99 45.54,30.74 48.08,29.96L53.38,28.47C55.1,28.03 56.72,28.23 58.27,28.75C61.66,29.93 64.46,32.14 65.98,34.09C66.94,35.6 67.53,37.93 68.4,39.82C63.08,38.99 57.09,38.84 50.74,40.11C45.82,41.05 41.17,42.24 38.87,43.68Z" android:strokeColor="#FFC9A6FF" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
           <path android:pathData="M39.07,43.39C41.39,42.03 45.88,40.8 50.81,39.85C57.14,38.65 63.13,38.8 67.98,39.48" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.15" android:strokeLineCap="round" android:strokeLineJoin="round"/>
           <path android:pathData="M45.62,40.5C46.45,37.19 48.77,35.93 50.82,36.44C52.71,36.91 53.78,38.01 54.37,39M57.74,38.4C58.55,35.69 60.41,34.91 62.16,35.28C63.9,35.71 64.97,36.79 65.37,38.16M38.76,39.56C40.1,39.8 41.25,40.58 41.7,41.7" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
           <path android:pathData="M49.07,39.44L47.91,38.59M49.54,39.05L48.94,37.75M50.15,38.94L50.24,37.51M50.73,39.13L51.5,37.93M51.15,39.58L52.4,38.9M60.74,37.62L59.82,37.01M61.2,37.23L60.74,36.23M61.8,37.14L61.93,36.04M62.35,37.37L63.04,36.51M62.7,37.86L63.74,37.49" android:strokeColor="#FFFFFFFF" android:strokeWidth="0.65" android:strokeLineCap="round" android:strokeLineJoin="round"/>
@@ -7259,10 +7276,9 @@ jobs:
 
               void show() {
                   LinearLayout panel = ui.column();
-                  GradientDrawable sheet = ui.round(Ui.t[0], 30);
-                  sheet.setStroke(Math.max(1, ui.dp(0.8f)), Ui.t[8]);   // qora mavzuda fondan ajralib tursin
-                  panel.setBackground(sheet);
-                  panel.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(16));
+                  panel.setBackground(ui.round(Ui.t[0], 30));
+                  panel.setClipToOutline(true);
+                  panel.setPadding(0, ui.dp(8), 0, 0);
                   View grab = new View(m);
                   grab.setBackground(ui.round(Ui.t[8], 3));
                   LinearLayout.LayoutParams g = ui.margins(ui.dp(38), ui.dp(5), 0, 0, 0, 0);
@@ -7270,6 +7286,7 @@ jobs:
                   panel.addView(grab, g);
 
                   LinearLayout body = ui.column();
+                  body.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(22));   // tugma soyasi shu joyga tushadi, kesilmaydi
                   body.setClipChildren(false);
                   body.setClipToPadding(false);
                   LinearLayout.LayoutParams lp = ui.margins(ui.dp(96), ui.dp(96), 0, 24, 0, 16);
@@ -7301,7 +7318,7 @@ jobs:
                   news.setPadding(ui.dp(12), ui.dp(20), ui.dp(12), ui.dp(10));
                   body.addView(news);
                   FrameLayout bot = new FrameLayout(m);
-                  body.addView(bot, ui.margins(-1, ui.dp(62), 0, 0, 0, 6));
+                  body.addView(bot, ui.margins(-1, ui.dp(62), 0, 0, 0, 0));
 
                   ScrollView sv = new ScrollView(m);
                   sv.setVerticalScrollBarEnabled(false);
