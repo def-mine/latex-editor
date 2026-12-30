@@ -17,6 +17,8 @@ jobs:
           mkdir -p app/src/main/java/uz/latex app/src/main/res/drawable app/src/main/res/font app/src/main/assets
           if [ ! -f resurslar.zip ]; then echo "::error::resurslar.zip faylini repozitoriy ildiziga yuklang"; exit 1; fi
           unzip -o -q resurslar.zip
+          mkdir -p app/src/main/res/drawable-nodpi
+          if [ -f app/src/main/res/drawable/logo.webp ]; then mv app/src/main/res/drawable/logo.webp app/src/main/res/drawable-nodpi/; fi
           cat > settings.gradle <<'END_OF_FILE'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -24,6 +26,8 @@ jobs:
           END_OF_FILE
           cat > app/build.gradle <<'END_OF_FILE'
           plugins { id 'com.android.application' version '8.7.3' }
+          // har yig'ishda oshadi: yangi APK eskisining ustiga o'rnatiladi
+          def number = 37 + ((System.getenv('GITHUB_RUN_NUMBER') ?: '0') as int)
           android {
               namespace 'uz.latex'
               compileSdk 35
@@ -31,8 +35,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 37
-                  versionName '0.37'
+                  versionCode number
+                  versionName '0.' + number
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -46,6 +50,8 @@ jobs:
                       }
                   }
               }
+              buildTypes { release { signingConfig signingConfigs.debug } }
+              lint { checkReleaseBuilds false }
           }
           END_OF_FILE
           cat > app/src/main/AndroidManifest.xml <<'END_OF_FILE'
@@ -54,7 +60,8 @@ jobs:
               <uses-permission android:name="android.permission.CAMERA"/>
               <uses-feature android:name="android.hardware.camera" android:required="false"/>
               <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
-              <application android:label="BiTeX" android:largeHeap="true" android:icon="@drawable/ic_app"
+              <application android:label="BiTeX" android:largeHeap="true" android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:theme="@style/App">
                   <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
                       android:windowSoftInputMode="adjustResize"
@@ -75,6 +82,8 @@ jobs:
                       <data android:mimeType="text/*"/><data android:mimeType="application/x-tex"/><data android:mimeType="application/x-latex"/><data android:mimeType="application/octet-stream"/>
                   </intent-filter>
                   </activity>
+                  <provider android:name=".Share" android:authorities="uz.latex.share" android:exported="false"
+                      android:grantUriPermissions="true"/>
               </application>
           </manifest>
           END_OF_FILE
@@ -235,6 +244,7 @@ jobs:
                   final String label, insert;
                   final int caret;                 // kursor: insert boshidan
                   final boolean file;
+                  int eat;                         // kursordan keyin o'chadigan belgilar
                   Item(String label, String insert, int caret, boolean file) {
                       this.label = label; this.insert = insert; this.caret = caret; this.file = file;
                   }
@@ -254,7 +264,7 @@ jobs:
               private static final String[] COMMANDS = {
                   "includegraphics[width=\\linewidth]{|}", "displaystyle", "textstyle", "thispagestyle{|}", "pagestyle{|}",
                   "tg", "ctg", "arctg", "arcctg", "sin", "cos", "arcsin", "arccos", "ln", "lg", "log", "limits", "boxed{|}",
-                  "mid", "ldots", "vdots", "Delta", "sigma", "mu", "phi", "rho", "tau", "textnormal{|}", "rule{|}{}", "hfill", "vfill", "input{|}", "include{|}", "begin{|", "end{|", "usepackage{|}",
+                  "mid", "ldots", "vdots", "Delta", "sigma", "mu", "phi", "rho", "tau", "textnormal{|}", "rule{|}{}", "hfill", "vfill", "input{|}", "include{|}", "begin{|}", "end{|}", "usepackage{|}",
                   "bibliography{|}", "addbibresource{|}", "documentclass{|}", "section{|}", "subsection{|}",
                   "subsubsection{|}", "textbf{|}", "textit{|}", "underline{|}", "emph{|}", "item |", "frac{|}{}",
                   "dfrac{|}{}", "sqrt{|}", "sum_{|}^{}", "int_{|}^{}", "lim_{|}", "prod_{|}^{}", "infty", "alpha", "beta",
@@ -278,12 +288,12 @@ jobs:
                   Matcher m = ARG.matcher(line);
                   if (m.find()) {
                       String kind = m.group(1), typed = m.group(2);
-                      if (kind.equals("usepackage")) typed = typed.substring(typed.lastIndexOf(',') + 1).trim();
+                      if (kind.equals("usepackage")) typed = typed.substring(typed.lastIndexOf(',') + 1).replaceFirst("^\\s+", "");
                       r.typed = typed;
                       r.from = cursor - typed.length();
                       boolean closed = cursor < text.length() && (text.charAt(cursor) == '}' || text.charAt(cursor) == ',');
                       List<String> names = new ArrayList<>();
-                      boolean file = false;
+                      boolean file = false, finished = kind.equals("begin") && finished(text, cursor);
                       switch (kind) {
                           case "includegraphics": files(project, "", "(?i).*\\.(png|jpe?g|pdf|eps)", names); file = true; break;
                           case "input": case "include": files(project, "", "(?i).*\\.tex", names); file = true; break;
@@ -300,34 +310,62 @@ jobs:
                                   && n.contains(".")) shown = n.substring(0, n.lastIndexOf('.'));
                           String ins = shown + (closed ? "" : "}");
                           int caret = ins.length() + (closed && !kind.equals("usepackage") ? 1 : 0);
-                          if (kind.equals("begin") && !closed) {
+                          boolean pair = kind.equals("begin") && !finished;
+                          if (pair) {
                               ins = n + "}\n  \n\\end{" + n + "}";
                               caret = n.length() + 4;
                           }
-                          r.items.add(new Item(n, ins, caret, file));
+                          Item item = new Item(n, ins, caret, file);
+                          if (pair && closed) item.eat = 1;
+                          r.items.add(item);
                       }
                   } else if ((m = CMD.matcher(line)).find()) {
                       r.typed = m.group(1);
                       r.from = cursor - r.typed.length();
+                      int end = cursor;
+                      while (end < text.length() && text.charAt(end) < 128 && Character.isLetter(text.charAt(end))) end++;
+                      String tail = text.subSequence(cursor, end).toString();
                       for (String c : COMMANDS) {
                           if (!c.startsWith(r.typed)) continue;
                           int bar = c.indexOf('|');
                           String ins = c.replace("|", ""), name = c.split("[\\[{_( |]")[0];
-                          if (name.equals(r.typed) && bar < 0) continue;
-                          r.items.add(new Item("\\" + name, ins, bar < 0 ? ins.length() : bar, false));
+                          // kursor so'z ichida bo'lsa, so'zning qolgani ham almashadi
+                          boolean whole = !tail.isEmpty() && name.startsWith(r.typed + tail);
+                          char next = cursor + (whole ? tail.length() : 0) < text.length() ? text.charAt(cursor + (whole ? tail.length() : 0)) : 0;
+                          if (next == '{' && ins.contains("{")) { ins = name; bar = -1; }
+                          if (bar < 0 && Character.isLetter(next)) ins += " ";
+                          if (bar < 0 && name.equals(whole ? r.typed + tail : r.typed)) continue;
+                          Item item = new Item("\\" + name, ins, bar < 0 ? ins.length() : bar, false);
+                          if (whole) item.eat = tail.length();
+                          r.items.add(item);
                       }
                   }
                   return r;
               }
 
+              private static final Pattern ENV = Pattern.compile("\\\\(begin|end)\\{([^{}]+)\\}");
+
               private static String openEnv(String s) {
                   Deque<String> stack = new ArrayDeque<>();
-                  Matcher m = Pattern.compile("\\\\(begin|end)\\{([^{}]+)\\}").matcher(s);
+                  Matcher m = ENV.matcher(Tex.mask(s));
                   while (m.find()) {
                       if (m.group(1).equals("begin")) stack.push(m.group(2));
                       else if (!stack.isEmpty()) stack.pop();
                   }
                   return stack.peek();
+              }
+
+              /** Kursordagi \\begin ning o'z \\end i allaqachon bormi. */
+              private static boolean finished(CharSequence text, int cursor) {
+                  String s = text.toString();
+                  String outer = openEnv(s.substring(0, s.lastIndexOf("\\begin", cursor)));
+                  Matcher m = ENV.matcher(Tex.mask(s.substring(cursor)));
+                  int depth = 0;
+                  while (m.find()) {
+                      if (m.group(1).equals("begin")) depth++;
+                      else if (depth-- == 0) return !m.group(2).equals(outer);
+                  }
+                  return false;
               }
 
               private static void files(File dir, String prefix, String regex, List<String> out) {
@@ -452,7 +490,7 @@ jobs:
           /** Qator raqamli, rangli muharrir. Surishni tashqi ScrollView bajaradi. */
           class Editor extends EditText {
               private static final Pattern TOKENS = Pattern.compile(
-                      "((?<!\\\\)%.*)|(\\$[^$\\n]*\\$)|(\\\\([A-Za-z]+|.))|([{}\\[\\]&])");
+                      "(%.*)|(\\$\\$(?:\\\\.|[^$\\\\\\n])+\\$\\$|\\$(?:\\\\.|[^$\\\\\\n])+\\$)|(\\\\([A-Za-z]+|.))|([{}\\[\\]&])");
               private final Paint number = new Paint(Paint.ANTI_ALIAS_FLAG);
               private final float d;
               private final Runnable paint = this::color;
@@ -463,6 +501,8 @@ jobs:
               private boolean replaying;
               private int typedAt = -1;
               private boolean pairing;
+              /** Qator raqami eslab qolingan joy: markAt gacha markN - 1 ta qator bor. */
+              private int markAt, markN = 1;
               private final android.graphics.Rect seen = new android.graphics.Rect();
               private final android.view.ViewTreeObserver.OnScrollChangedListener scrolled = () -> later(60);
 
@@ -491,6 +531,7 @@ jobs:
                   addTextChangedListener(new TextWatcher() {
                       public void beforeTextChanged(CharSequence s, int a, int b, int c) {
                           removed = s.subSequence(a, a + b).toString();
+                          if (a < markAt) { markAt = 0; markN = 1; }
                       }
                       public void onTextChanged(CharSequence s, int a, int b, int c) {
                           if (!replaying) record(a, removed, s.subSequence(a, a + c).toString());
@@ -518,7 +559,7 @@ jobs:
               /** $, qavslar, ^ va _ uchun avtomatik juftlash. */
               private void pair(Editable s, int i) {
                   char c = s.charAt(i), prev = i > 0 ? s.charAt(i - 1) : 0, next = i + 1 < s.length() ? s.charAt(i + 1) : 0;
-                  boolean escaped = prev == '\\';
+                  boolean escaped = Tex.escaped(s, i);
                   if (!escaped && c == next && "$)]}".indexOf(c) >= 0) {   // yopuvchi belgi ustidan o'tish
                       s.delete(i, i + 1);
                       setSelection(i + 1);
@@ -530,10 +571,7 @@ jobs:
                       return;
                   }
                   String close = null;
-                  if (c == '(') close = escaped ? "\\)" : ")";
-                  else if (c == '[') close = escaped ? "\\]" : "]";
-                  else if (c == '{') close = escaped ? "\\}" : "}";
-                  else if (c == '$' && !escaped) close = "$";
+                  if (Tex.closing(s, i) != null) close = Tex.closing(s, i);
                   else if ((c == '^' || c == '_') && !escaped && next != '{') {
                       String line = s.subSequence(Math.max(0, i - 80), i).toString();
                       line = line.substring(line.lastIndexOf('\n') + 1);
@@ -593,7 +631,9 @@ jobs:
 
               /** Matn qo'yadi, kursorni caret o'rniga olib boradi. */
               void insert(int from, int to, String s, int caret) {
+                  pairing = true;   // tayyor kodga qavs qo'shilmaydi
                   getText().replace(from, to, s);
+                  pairing = false;
                   setSelection(Math.min(getText().length(), from + caret));
               }
 
@@ -609,6 +649,7 @@ jobs:
                   int from = 0, to = Math.min(s.length(), 4000);
                   if (l != null && getLocalVisibleRect(seen)) {   // faqat ko'rinib turgan qism bo'yaladi
                       from = l.getLineStart(l.getLineForVertical(seen.top - seen.height() / 2));
+                      while (from > 0 && s.charAt(from - 1) != '\n') from--;   // izoh qator boshidan tanilsin
                       to = l.getLineEnd(l.getLineForVertical(seen.bottom + seen.height() / 2));
                   }
                   for (ForegroundColorSpan x : s.getSpans(from, to, ForegroundColorSpan.class)) s.removeSpan(x);
@@ -628,8 +669,11 @@ jobs:
                       getLocalVisibleRect(seen);
                       int first = l.getLineForVertical(seen.top - getExtendedPaddingTop());
                       int last = l.getLineForVertical(seen.bottom);
-                      int n = 1;
-                      for (int k = 0, e = l.getLineStart(first); k < e; k++) if (s.charAt(k) == '\n') n++;
+                      int n = markN, e = l.getLineStart(first);
+                      for (int k = markAt; k < e; k++) if (s.charAt(k) == '\n') n++;
+                      for (int k = markAt; k > e; k--) if (s.charAt(k - 1) == '\n') n--;
+                      markAt = e;
+                      markN = n;
                       for (int i = first; i <= last; i++) {
                           int start = l.getLineStart(i);
                           if (start == 0 || s.charAt(start - 1) == '\n')
@@ -658,21 +702,75 @@ jobs:
               static String t(String k) { return M.containsKey(k) ? M.get(k)[lang] : k; }
 
               static {
+                      a("diag", "Diagnostika", "Diagnostics", "Диагностика");
+                      a("d_errors", "Xatolar", "Errors", "Ошибки");
+                      a("d_warnings", "Ogohlantirishlar", "Warnings", "Предупреждения");
+                      a("d_compiler", "Kompilyator", "Compiler", "Компилятор");
+                      a("d_source", "Matn tekshiruvi", "Source check", "Проверка текста");
+                      a("d_clean", "Muammo topilmadi", "No issues found", "Проблем не найдено");
+                      a("d_loading", "Server logi olinmoqda…", "Getting the compiler log…", "Получаем лог компилятора…");
+                      a("d_unknown", "Kompilyator ma’lumotini olib bo‘lmadi", "Compiler details are unavailable", "Данные компилятора недоступны");
+                      a("d_none", "Server log qaytarmadi", "The server returned no log", "Сервер не вернул лог");
+                      a("d_glyph", "Shriftda yo‘q belgi", "Character missing from font", "Символа нет в шрифте");
+                      a("d_skipped", "8 MB ga sig‘magani uchun yuborilmadi", "Not sent, over the 8 MB limit", "Не отправлен, превышен лимит 8 МБ");
+                      a("d_dollar", "Yopilmagan $", "Unclosed $", "Незакрытый $");
+                      a("d_open", "Yopilmagan", "Unclosed", "Не закрыто:");
+                      a("d_extra", "Ortiqcha", "Unmatched", "Лишнее:");
+                      a("d_nobegin", "\\begin{document} yo‘q", "\\begin{document} is missing", "Нет \\begin{document}");
+                      a("img_none", "Rasm topilmadi", "Image not found", "Image not found");
+                      a("img_bad", "Rasm ochilmadi, turi mos emas", "Image unreadable, wrong type", "Image unreadable, wrong type");
+                      a("hello", "Salom!", "Hello!", "Hello!");
+                      a("body", "Matn", "Text", "Text");
+                      a("box_head", "Sarlavha", "Title", "Title");
+                      a("icon_count", "ta", "icons", "знач.");
+                      a("no_main", "main.tex topilmadi", "main.tex not found", "main.tex не найден");
+                      a("unsaved", "Fayl saqlanmadi", "File not saved", "Файл не сохранён");
+                      a("unsaved_text", "Chiqsangiz, oxirgi o‘zgarishlar yo‘qoladi.", "Your latest changes will be lost if you leave.",
+                              "При выходе последние изменения пропадут.");
+                      a("leave", "Chiqish", "Leave", "Выйти");
+                      a("e_file", "Fayl ustida amal bajarilmadi", "The file operation failed", "Операция с файлом не выполнена");
+                      a("e_gone", "Fayl topilmadi, qaytadan tayyorlang", "File is gone, compile again", "Файл не найден, соберите снова");
+                      a("e_limit", "Server limiti tugadi, birozdan keyin urinib ko‘ring", "Server limit reached, try again shortly",
+                              "Лимит сервера исчерпан, попробуйте позже");
+                      a("e_timeout", "Server o‘z vaqtida javob bermadi", "The server took too long", "Сервер не ответил вовремя");
+                      a("e_connect", "Serverga ulanib bo‘lmadi. Internetni tekshiring", "Can’t reach the server. Check your connection",
+                              "Нет связи с сервером. Проверьте интернет");
+                      a("e_server", "Server xatosi", "Server error", "Ошибка сервера");
+                      a("e_answer", "Server PDF o‘rniga boshqa javob qaytardi", "The server did not return a PDF", "Сервер вернул не PDF");
+                      a("e_big", "Fayl hajmi juda katta", "The file is too large", "Файл слишком большой");
+                      a("e_memory", "Xotira yetmadi", "Out of memory", "Не хватает памяти");
+                      a("e_empty", "Hujjat bo‘sh", "The document is empty", "Документ пуст");
+                      a("a_back", "Orqaga", "Back", "Назад");
+                      a("a_menu", "Fayllar", "Files", "Файлы");
+                      a("a_pdf", "PDF tayyorlash", "Make PDF", "Создать PDF");
+                      a("a_image", "Rasm", "Image", "Картинка");
+                      a("a_file_add", "Yangi fayl", "New file", "Новый файл");
+                      a("a_folder_add", "Yangi papka", "New folder", "Новая папка");
+                      a("a_upload", "Fayl yuklash", "Import files", "Загрузить файлы");
+                      a("a_icons", "Ikonlar", "Icons", "Значки");
+                      a("a_symbols", "Belgilar", "Symbols", "Символы");
+                      a("a_wheel", "Ranglar", "Colors", "Цвета");
+                      a("a_undo", "Ortga qaytarish", "Undo", "Отменить");
+                      a("a_redo", "Qaytadan bajarish", "Redo", "Повторить");
+                      a("a_columns", "Ustunlar", "Columns", "Колонки");
+                      a("a_table", "Jadval", "Table", "Таблица");
+                      a("a_lavha", "Lavha", "Box", "Блок");
+                      a("a_theme", "Mavzu", "Theme", "Тема");
+                      a("a_camera", "Kamera", "Camera", "Камера");
+                      a("a_more", "Amallar", "Actions", "Действия");
+                      a("a_share", "Ulashish", "Share", "Поделиться");
+                      a("a_diag", "Diagnostika", "Diagnostics", "Диагностика");
+                      for (String f : new String[]{"flag_uz", "flag_en", "flag_ru"}) a(f, "Til", "Language", "Язык");
                   a("not_tex", "Bu .tex fayl emas", "Not a .tex file", "Это не .tex файл");
                   a("offline", "Internet aloqasi yo‘q", "No internet connection", "Нет подключения к интернету");
                   a("table", "Jadval", "Table", "Таблица");
                   a("cols", "Ustunlar", "Columns", "Столбцы");
                   a("rows", "Satrlar", "Rows", "Строки");
-                  a("b_all", "To‘r", "Grid", "Сетка");
-                  a("b_h", "Yotiq", "Horizontal", "Гориз.");
-                  a("b_book", "Kitobiy", "Booktabs", "Книжный");
-                  a("b_none", "Chiziqsiz", "No lines", "Без линий");
                   a("bold_head", "Sarlavha qalin", "Bold header", "Жирный заголовок");
                   a("caption", "Jadval nomi (ixtiyoriy)", "Caption (optional)", "Подпись (необяз.)");
                   a("add_table", "Jadvalni qo‘shish", "Insert table", "Вставить");
                   a("bar_w", "Chiziq eni", "Bar width", "Ширина полосы");
                   a("rule_w", "Ramka qalinligi", "Border width", "Толщина рамки");
-                  a("lines", "Chiziqlar", "Lines", "Линии");
                   a("grad", "Gradient", "Gradient", "Градиент");
                   a("lv_letters", "Nomda faqat lotin harflari bo‘lsin", "Use Latin letters only", "Только латинские буквы");
                   a("lv_ok", "Saqlab qo‘yildi", "Saved", "Сохранено");
@@ -687,14 +785,12 @@ jobs:
                   a("lv_del", "O‘chirish", "Delete", "Удалить");
                   a("lavha", "Lavha", "Box", "Блок");
                   a("add_lavha", "Lavhani qo‘shish", "Insert box", "Вставить");
-                  a("style", "Dizayn", "Design", "Дизайн");
                   a("st0", "Klassik", "Header", "Шапка");
                   a("st1", "Chiziqli", "Accent bar", "Полоса");
                   a("st2", "Yorliqli", "Label", "Ярлык");
                   a("st3", "Mayin", "Fade", "Мягкий");
                   a("st4", "Hajmli", "Raised", "Объёмный");
                   a("st5", "Qavsli", "Corners", "Уголки");
-                  a("heading", "Sarlavha", "Title", "Заголовок");
                   a("show_title", "Sarlavhani ko‘rsatish", "Show title", "Показать заголовок");
                   a("title_hint", "Sarlavha", "Title", "Заголовок");
                   a("colors", "Ranglar", "Colors", "Цвета");
@@ -728,12 +824,10 @@ jobs:
                   a("no_project_colors", "Bu proyektga hali rang qo‘shilmagan", "No colors in this project yet", "В проекте пока нет цветов");
                   a("no_colors", "Hozircha saqlangan rang yo‘q", "No saved colors yet", "Пока нет цветов");
                   a("bad_color", "Rang kodi noto‘g‘ri", "Invalid color code", "Неверный код цвета");
-                  a("corners", "Burchaklar", "Corners", "Углы");
                   a("round", "Yumaloq burchak", "Rounded corners", "Скруглённые углы");
                   a("radius", "Radius", "Radius", "Радиус");
                   a("copied", "Nusxalandi", "Copied", "Скопировано");
                   a("open_tex", "Avval .tex faylni oching", "Open a .tex file first", "Сначала откройте .tex файл");
-                  a("remove", "Saqlanganlardan o‘chirish", "Remove", "Удалить");
                   a("use_color", "Ishlatish", "Use", "Применить");
                   a("color_count", "ta rang", "colors", "цветов");
                   a("all", "Hammasi", "All", "Все");
@@ -741,7 +835,6 @@ jobs:
                   a("all_colors", "Barcha ranglar", "All colors", "Все цвета");
                   a("add_project", "Proyektga qo‘shish", "Add to project", "В проект");
                   a("name_needed", "Avval rangga nom bering", "Name the color first", "Сначала назовите цвет");
-                  a("name_rule", "Faqat lotin harflari va raqamlar, harf bilan boshlansin", "Latin letters and digits only, start with a letter", "Только латиница и цифры, начинать с буквы");
                   a("name_builtin", "Bu nom LaTeXda band", "This name already exists in LaTeX", "Это имя занято в LaTeX");
                   a("name_saved", "Bu nom saqlangan boshqa rangda bor", "Another saved color has this name", "Это имя у другого цвета");
                   a("name_project", "Bu nom proyektda band", "Already defined in this project", "Уже определено в проекте");
@@ -764,10 +857,8 @@ jobs:
                   a("later", "Keyinroq", "Later", "Позже");
                   a("theme", "Mavzu", "Theme", "Тема");
                   a("language", "Til", "Language", "Язык");
-                  a("files", "Fayllar", "Files", "Файлы");
                   a("new_file", "Yangi fayl", "New file", "Новый файл");
                   a("new_folder", "Yangi papka", "New folder", "Новая папка");
-                  a("upload", "Yuklash", "Upload", "Загрузить");
                   a("rename", "Nomini o‘zgartirish", "Rename", "Переименовать");
                   a("delete", "O‘chirish", "Delete", "Удалить");
                   a("sure", "Butunlay o‘chirilsinmi?", "Delete permanently?", "Удалить навсегда?");
@@ -781,7 +872,6 @@ jobs:
                   a("no_app", "Bu faylni ochadigan ilova yo‘q", "No app can open this file", "Нет приложения для этого файла");
                   a("main_fixed", "main.tex bosh papkada qolishi kerak", "main.tex must stay in the root folder",
                           "main.tex должен оставаться в корне");
-                  a("no_reader", "PDF ochadigan ilova topilmadi", "No PDF reader found", "Нет приложения для PDF");
               }
           }
           END_OF_FILE
@@ -801,6 +891,7 @@ jobs:
           import android.widget.*;
           import java.io.*;
           import java.nio.file.Files;
+          import java.nio.file.StandardCopyOption;
           import java.util.*;
 
           public class MainActivity extends Activity {
@@ -817,6 +908,9 @@ jobs:
               final Set<File> expanded = new HashSet<>();
               boolean result, dirty, asked;
               int job;
+              /** Hozirgi natijaga tegishli server so'rovlari. */
+              Server.Call call = new Server.Call();
+              ScrollView pane;
               Splash splash;
               static final float RATIO = 1020f / 401;
 
@@ -828,6 +922,10 @@ jobs:
                   L.lang = prefs.getInt("lang", 0);
                   base = new File(Environment.getExternalStoragePublicDirectory(
                           Environment.DIRECTORY_DOCUMENTS), "LatexEditor");
+                  // eski so'rov (fayl ochish) qayta bajarilmasin: aks holda tahrir ustiga asl nusxa ochiladi
+                  if (b != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0)
+                      setIntent(new Intent(Intent.ACTION_MAIN));
+                  if (b != null) restore(b);
                   if (b == null) {
                       ViewGroup decor = (ViewGroup) getWindow().getDecorView();
                       splash = new Splash(this, () -> {
@@ -839,6 +937,68 @@ jobs:
                       decor.addView(splash, new ViewGroup.LayoutParams(-1, -1));
                   }
               }
+
+              @Override
+              protected void onSaveInstanceState(Bundle b) {
+                  super.onSaveInstanceState(b);
+                  if (project == null || current == null) return;
+                  b.putString("project", project.getPath());
+                  b.putString("current", current.getPath());
+                  b.putString("folder", folder.getPath());
+                  if (editor != null) b.putInt("cursor", editor.getSelectionStart());
+              }
+
+              /** Tizim ilovani qayta yaratganda ochiq fayl va kursor joyiga qaytadi. */
+              private void restore(Bundle b) {
+                  if (b.getString("project") == null) return;
+                  project = new File(b.getString("project"));
+                  current = new File(b.getString("current"));
+                  folder = new File(b.getString("folder"));
+                  if (!folder.isDirectory()) folder = project;
+                  if (project.isDirectory() && edit()) editor.setSelection(Math.max(0, Math.min(b.getInt("cursor"), editor.length())));
+                  else project = null;
+              }
+
+              /** Eskirgan ishlarni to'xtatadi: natijasi ekranga chiqmaydi, so'rovi uziladi. */
+              void stop() {
+                  job++;
+                  call.cancel();
+                  call = new Server.Call();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  stop();
+                  ColorScreen.open = null;
+                  super.onDestroy();
+              }
+
+              interface Job { void run() throws Exception; }
+
+              /** Orqa fonda bajaradi, so'ng done ni ekranda chaqiradi. */
+              void work(Job task, Runnable done) {
+                  new Thread(() -> {
+                      try {
+                          task.run();
+                          runOnUiThread(() -> { if (!isDestroyed()) done.run(); });
+                      } catch (Exception | OutOfMemoryError e) { runOnUiThread(() -> fail(Server.reason(e))); }
+                  }).start();
+              }
+
+              /** Boshqa ilova bergan faylning nomi. */
+              private String nameOf(Uri u) {
+                  String name = null;
+                  if ("content".equals(u.getScheme())) try (Cursor c = getContentResolver().query(u,
+                          new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                      if (c != null && c.moveToFirst()) name = c.getString(0);
+                  } catch (RuntimeException e) { name = null; }   // nomini bermasa, manzildan olinadi
+                  if (name == null) name = u.getLastPathSegment();
+                  name = name == null ? "" : name.replace('/', '_').replaceFirst("^\\.+", "");
+                  return name.isEmpty() ? "file" : name;
+              }
+
+              /** Ruxsat bo'lmasa proyektlar ilova ichida turadi va ruxsat berilgach ko'chiriladi. */
+              File root() { return Environment.isExternalStorageManager() ? base : new File(getFilesDir(), "opened"); }
 
               @Override
               protected void onResume() {
@@ -861,12 +1021,7 @@ jobs:
                   if (!(send || Intent.ACTION_VIEW.equals(i.getAction())) || u == null) return false;
                   setIntent(new Intent(Intent.ACTION_MAIN));
                   try {
-                      String name = u.getLastPathSegment();
-                      if ("content".equals(u.getScheme())) try (Cursor c = getContentResolver().query(u,
-                              new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                          if (c != null && c.moveToFirst()) name = c.getString(0);
-                      }
-                      name = name.replace('/', '_');
+                      String name = nameOf(u);
                       if (!name.toLowerCase().matches(".*\\.(tex|ltx|sty|cls|bib|txt)")) {
                           toast(L.t("not_tex"));
                           return false;
@@ -879,8 +1034,8 @@ jobs:
                               if (bytes.size() > 1_000_000) throw new IOException("> 1 MB");
                           }
                       }
-                      save();
-                      File root = Environment.isExternalStorageManager() ? base : new File(getFilesDir(), "opened");
+                      if (!save()) return false;
+                      File root = root();
                       String stem = name.replaceFirst("\\.[^.]*$", "").replaceFirst("^\\.+", "");
                       if (stem.isEmpty()) stem = "tex";
                       File dir = new File(root, stem);
@@ -888,14 +1043,15 @@ jobs:
                               Files.readAllBytes(new File(dir, "main.tex").toPath()), bytes.toByteArray()); n++)
                           dir = new File(root, stem + "_" + n);
                       Files.createDirectories(dir.toPath());
-                      Files.write(new File(dir, "main.tex").toPath(), bytes.toByteArray());
-                      job++;
+                      Store.write(new File(dir, "main.tex"), bytes.toByteArray());
+                      stop();
                       project = folder = dir;
                       current = new File(dir, "main.tex");
                       expanded.clear();
-                      edit();
-                      return true;
-                  } catch (Exception e) { fail(e.toString()); return false; }
+                      if (edit()) return true;
+                      project = null;
+                      return false;
+                  } catch (Exception e) { fail(Server.reason(e)); return false; }
               }
 
               @Override
@@ -906,10 +1062,21 @@ jobs:
 
               @Override
               public void onBackPressed() {
-                  if (result) { job++; result = false; if (drawer != null) show(drawer); else home(); }
+                  if (result) { stop(); result = false; if (drawer != null) show(drawer); else home(); }
                   else if (drawer != null && drawer.isOpen()) drawer.open(false);
-                  else if (project != null) { save(); project = null; home(); }
+                  else if (project != null) leave(this::close);
                   else finish();
+              }
+
+              private void close() { project = null; home(); }
+
+              /** Fayl saqlansa davom etadi; saqlanmasa matn bilan qolish yoki tashlab ketishni so'raydi. */
+              void leave(Runnable next) {
+                  if (save()) next.run();
+                  else ui.alert(L.t("unsaved"), L.t("unsaved_text"), null, L.t("cancel"), L.t("leave"), 0xffff453a, x -> {
+                      dirty = false;
+                      next.run();
+                  });
               }
 
               private Toast message;
@@ -1002,21 +1169,26 @@ jobs:
                   s.addView(items);
                   root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
                   boolean allowed = Environment.isExternalStorageManager();
-                  if (allowed) {
-                      base.mkdirs();
-                      File[] dirs = base.listFiles(File::isDirectory);
-                      if (dirs == null || dirs.length == 0) {
-                          TextView e = ui.text(L.t("empty"), 15, Ui.t[7]);
-                          e.setGravity(Gravity.CENTER);
-                          e.setPadding(0, ui.dp(80), 0, 0);
-                          items.addView(e);
-                      } else {
-                          Arrays.sort(dirs, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
-                          for (File d : dirs) items.addView(card(d));
-                      }
-                      root.addView(ui.action(R.drawable.ic_plus, L.t("new_project"), this::createProject));
+                  File root0 = root();
+                  root0.mkdirs();
+                  if (allowed) adopt();
+                  File[] dirs = root0.listFiles(f -> f.isDirectory() && !f.getName().startsWith("."));
+                  if (dirs == null || dirs.length == 0) {
+                      TextView e = ui.text(L.t("empty"), 15, Ui.t[7]);
+                      e.setGravity(Gravity.CENTER);
+                      e.setPadding(0, ui.dp(80), 0, 0);
+                      items.addView(e);
                   } else {
-                      root.addView(ui.action(R.drawable.ic_folder, L.t("allow"), this::askAccess));
+                      Arrays.sort(dirs, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+                      for (File d : dirs) items.addView(card(d));
+                  }
+                  root.addView(ui.action(R.drawable.ic_plus, L.t("new_project"), this::createProject));
+                  if (!allowed) {
+                      TextView ask = ui.bold(L.t("allow"), 15, Ui.t[3]);
+                      ask.setGravity(Gravity.CENTER);
+                      ask.setBackground(ui.press(0, 14));
+                      ask.setOnClickListener(x -> askAccess());
+                      root.addView(ask, ui.margins(-1, ui.dp(44), 16, 0, 16, 6));
                   }
                   TextView author = ui.text(L.t("author"), 12, Ui.t[7]);
                   author.setGravity(Gravity.CENTER);
@@ -1030,9 +1202,22 @@ jobs:
                   }
               }
 
+              /** Ruxsatdan oldin ilova ichida ochilgan proyektlarni umumiy papkaga ko'chiradi. */
+              private void adopt() {
+                  File[] inside = new File(getFilesDir(), "opened").listFiles(File::isDirectory);
+                  if (inside != null) for (File d : inside)
+                      try { Store.move(d, Store.free(base, d.getName())); }
+                      catch (IOException e) { fail(Server.reason(e)); }   // asli joyida qoladi
+              }
+
               void askAccess() {
-                  startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                          Uri.parse("package:" + getPackageName())));
+                  try {
+                      startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                              Uri.parse("package:" + getPackageName())));
+                  } catch (ActivityNotFoundException e) {
+                      try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+                      catch (ActivityNotFoundException x) { toast(L.t("no_app")); }
+                  }
               }
 
               View card(File d) {
@@ -1051,7 +1236,7 @@ jobs:
                       project = folder = d;
                       current = new File(d, "main.tex");
                       expanded.clear();
-                      edit();
+                      if (!edit()) project = null;
                   });
                   r.setOnLongClickListener(x -> { manage(d, this::home); return true; });
                   r.setLayoutParams(ui.margins(-1, -2, 16, 6, 16, 6));
@@ -1109,12 +1294,12 @@ jobs:
 
               void createProject() {
                   ui.alert(L.t("new_project"), null, "", L.t("cancel"), L.t("ok"), Ui.t[3], n -> {
-                      File dir = child(base, n);
+                      File dir = child(root(), n);
                       if (dir == null) return;
                       try {
                           Files.createDirectories(dir.toPath());
                           Files.write(new File(dir, "main.tex").toPath(),
-                                  "Salom!\n\\[\n  x^2+y^2=z^2\n\\]\n".getBytes("UTF-8"));
+                                  (L.t("hello") + "\n\\[\n  x^2+y^2=z^2\n\\]\n").getBytes("UTF-8"));
                           home();
                       } catch (IOException e) { fail(e.toString()); }
                   });
@@ -1131,13 +1316,14 @@ jobs:
               }
 
               void manage(File f, Runnable refresh) {
+                  if (project != null && f.equals(new File(project, "main.tex"))) { toast(L.t("main_fixed")); return; }
                   ui.sheet(f.getName(),
                       new Ui.Item(R.drawable.ic_pencil, Ui.t[2], L.t("rename"), false, () ->
                           ui.alert(L.t("rename"), null, f.getName(), L.t("cancel"), L.t("ok"), Ui.t[3], n -> {
                               File to = child(f.getParentFile(), n);
                               if (to == null) return;
-                              save();
-                              if (!f.renameTo(to)) return;
+                              if (!save()) return;
+                              if (!f.renameTo(to)) { fail(L.t("e_file")); return; }
                               if (project != null) {
                                   folder = project;
                                   if (current.equals(f) || current.getPath().startsWith(f.getPath() + "/")) {
@@ -1152,7 +1338,7 @@ jobs:
                           ui.alert(f.getName(), L.t("sure"), null, L.t("cancel"), L.t("delete"), 0xffff453a, x -> {
                               boolean inside = current != null && (current.equals(f)
                                       || current.getPath().startsWith(f.getPath() + "/"));
-                              delete(f);
+                              if (!Store.delete(f)) fail(L.t("e_file"));
                               if (project != null) {
                                   folder = project;
                                   if (inside) {
@@ -1166,28 +1352,22 @@ jobs:
                           })));
               }
 
-              void delete(File f) {
-                  File[] list = f.listFiles();
-                  if (list != null) for (File c : list) delete(c);
-                  f.delete();
-              }
-
               // ---------- Muharrir ----------
 
-              void edit() {
+              /** Ochiladigan fayl o'qilmasa hech narsa o'zgarmaydi va false qaytadi. */
+              boolean edit() {
                   String text = "";
                   try {
-                      if (current.exists()) text = new String(Files.readAllBytes(current.toPath()), "UTF-8");
-                  } catch (IOException e) { fail(e.toString()); return; }
+                      if (current.exists()) text = Store.read(current);
+                  } catch (IOException e) { fail(Server.reason(e)); return false; }
                   result = false;
                   dirty = false;
                   LinearLayout root = screen();
                   LinearLayout top = ui.row();
                   top.setPadding(ui.dp(5), ui.dp(6), ui.dp(5), ui.dp(6));
-                  top.addView(ui.icon(R.drawable.ic_back, Ui.t[2], 0, () -> { save(); project = null; home(); }));
+                  top.addView(ui.icon(R.drawable.ic_back, Ui.t[2], 0, () -> leave(this::close)));
                   top.addView(ui.icon(R.drawable.ic_menu, Ui.t[2], 0, () -> {
-                      ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                              .hideSoftInputFromWindow(editor.getWindowToken(), 0);
+                      hideKeys();
                       drawer.open(true);
                   }));
                   TextView title = ui.bold(current.getName(), 14, Ui.t[2]);
@@ -1214,7 +1394,7 @@ jobs:
                   root.addView(ui.line());
 
                   editor = new Editor(this, text);
-                  ScrollView sv = new ScrollView(this);
+                  ScrollView sv = pane = new ScrollView(this);
                   sv.setFillViewport(true);
                   sv.addView(editor, new FrameLayout.LayoutParams(-1, -2));
                   FrameLayout area = new FrameLayout(this);
@@ -1227,7 +1407,13 @@ jobs:
                   area.addView(hints, new FrameLayout.LayoutParams(ui.dp(260), -2));
                   Editor ed = editor;
                   Runnable suggest = () -> suggest(ed, sv, area, hints);
-                  editor.changed = () -> { dirty = true; ed.post(suggest); };
+                  Runnable auto = () -> { if (ed == editor) save(); };
+                  editor.changed = () -> {
+                      dirty = true;
+                      ed.post(suggest);
+                      ed.removeCallbacks(auto);
+                      ed.postDelayed(auto, 3000);
+                  };
                   editor.moved = suggest;
                   sv.setOnScrollChangeListener((v, a1, b1, c1, d1) -> {
                       if (hints.getVisibility() == View.VISIBLE) ed.post(suggest);
@@ -1264,6 +1450,7 @@ jobs:
                   drawer.keys = keys;
                   fillTree();
                   show(drawer);
+                  return true;
               }
 
               void suggest(Editor ed, ScrollView sv, FrameLayout area, LinearLayout hints) {
@@ -1296,7 +1483,7 @@ jobs:
                       row.addView(name);
                       row.setOnClickListener(x -> {
                           int now = ed.getSelectionStart();
-                          if (now >= r.from) ed.insert(r.from, now, item.insert, item.caret);
+                          if (now >= r.from) ed.insert(r.from, Math.min(ed.length(), now + item.eat), item.insert, item.caret);
                       });
                       hints.addView(row, new LinearLayout.LayoutParams(-1, ui.dp(40)));
                   }
@@ -1328,7 +1515,12 @@ jobs:
                       v.setBackground(ui.press(Ui.t[1], 10));
                       v.setOnClickListener(x -> {
                           int a = Math.max(0, editor.getSelectionStart()), b = Math.max(0, editor.getSelectionEnd());
-                          editor.insert(Math.min(a, b), Math.max(a, b), k[1].replace("|", ""), k[1].indexOf('|'));
+                          String sel = editor.getText().subSequence(Math.min(a, b), Math.max(a, b)).toString();
+                          // belgilangan matn qavs yoki formula ichiga olinadi
+                          boolean wrap = !sel.isEmpty() && !k[1].endsWith("|");
+                          String code = k[1].replace("|", wrap ? sel : "");
+                          editor.insert(Math.min(a, b), Math.max(a, b), code,
+                                  !wrap ? k[1].indexOf('|') : code.endsWith("{}") ? code.length() - 1 : code.length());
                       });
                       bar.addView(v, ui.margins(-2, ui.dp(40), 3, 0, 3, 0));
                   }
@@ -1355,13 +1547,13 @@ jobs:
                   File main = new File(project, "main.tex");
                   try {
                       boolean here = current.equals(main);
-                      String s = here ? editor.getText().toString() : new String(Files.readAllBytes(main.toPath()), "UTF-8");
-                      if (s.matches("(?s).*(^|\n)[^%\n]*\\\\usepackage(\\[[^\\]]*\\])?\\{[^}]*\\b" + pack + "\\b.*")) return;
+                      String s = here ? editor.getText().toString() : Store.read(main);
+                      if (Tex.uses(s, pack)) return;
                       String line = (pack.equals("tcolorbox") ? "\\usepackage[most]{"
                       : pack.equals("ifsym") ? "\\usepackage[alpine,clock,electronic,geometry,misc,weather]{"
                       : "\\usepackage{") + pack + "}\n";
                   if (here) Preamble.into(editor, line, 0);
-                  else Files.write(main.toPath(), Preamble.add(s, line, 0).getBytes("UTF-8"));
+                  else Store.save(main, Preamble.add(s, line, 0));
               } catch (IOException e) { fail(e.toString()); }
               }
 
@@ -1392,6 +1584,7 @@ jobs:
                       r.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
                       ImageView more = ui.image(R.drawable.ic_more, Ui.t[7]);
                       more.setPadding(ui.dp(8), ui.dp(12), ui.dp(4), ui.dp(12));
+                      more.setContentDescription(L.t("a_more") + ": " + f.getName());
                       more.setOnClickListener(x -> manage(f, this::fillTree));
                       r.addView(more, ui.dp(32), ui.dp(44));
                       r.setOnClickListener(x -> {
@@ -1439,8 +1632,8 @@ jobs:
                   if (f.equals(new File(project, "main.tex"))) { toast(L.t("main_fixed")); return; }
                   File to = child(dir, f.getName());
                   if (to == null) return;
-                  save();
-                  if (!f.renameTo(to)) return;
+                  if (!save()) return;
+                  if (!f.renameTo(to)) { fail(L.t("e_file")); return; }
                   expanded.add(dir);
                   folder = project;
                   if (current.equals(f) || current.getPath().startsWith(f.getPath() + "/"))
@@ -1451,12 +1644,8 @@ jobs:
               void openFile(File f) {
                   String n = f.getName().toLowerCase();
                   if (n.matches(".*\\.(png|jpe?g|gif|webp|bmp|heic|pdf)")) view(f);
-                  else if (isText(f)) {
-                      save();
-                      current = f;
-                      folder = f.getParentFile();
-                      edit();
-                  } else {
+                  else if (isText(f)) leave(() -> swap(f));
+                  else {
                       android.media.MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, null,
                               (path, uri) -> runOnUiThread(() -> {
                                   try {
@@ -1465,6 +1654,39 @@ jobs:
                                   } catch (Exception e) { toast(L.t("no_app")); }
                               }));
                   }
+              }
+
+              /** Muharrirda boshqa faylni ochadi; ochilmasa oldingisi qoladi. */
+              boolean swap(File f) {
+                  File file = current, dir = folder;
+                  current = f;
+                  folder = f.getParentFile();
+                  if (edit()) return true;
+                  current = file;
+                  folder = dir;
+                  return false;
+              }
+
+              /** Natijadan muharrirdagi kerakli qatorga o'tadi. */
+              void jump(String name, int line) {
+                  File f = new File(project, name);
+                  if (!f.isFile()) return;
+                  stop();
+                  result = false;
+                  if (f.equals(current) && drawer != null) show(drawer);
+                  else if (!swap(f)) { show(drawer); return; }
+                  Editor ed = editor;
+                  ScrollView sv = pane;
+                  ed.requestFocus();
+                  ed.post(() -> {
+                      String s = ed.getText().toString();
+                      int from = 0;
+                      for (int n = 1; n < line && s.indexOf('\n', from) >= 0; n++) from = s.indexOf('\n', from) + 1;
+                      int to = s.indexOf('\n', from);
+                      ed.setSelection(to < 0 ? s.length() : to);
+                      android.text.Layout l = ed.getLayout();
+                      if (l != null) sv.scrollTo(0, Math.max(0, l.getLineTop(l.getLineForOffset(from)) - sv.getHeight() / 3));
+                  });
               }
 
               boolean isText(File f) {
@@ -1478,24 +1700,28 @@ jobs:
 
               /** Rasm yoki PDF ni ilova ichida ko'rsatadi. */
               void view(File f) {
-                  try {
-                      List<Bitmap> pages;
-                      if (f.getName().toLowerCase().endsWith(".pdf")) pages = Render.pages(f, 2000);
-                      else pages = Collections.singletonList(ImageDecoder.decodeBitmap(ImageDecoder.createSource(f),
-                              (d, info, src) -> {
-                                  int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
-                                  if (big > 4000) d.setTargetSampleSize(big / 4000 + 1);
-                                  d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                              }));
-                      save();
-                      ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                              .hideSoftInputFromWindow(editor.getWindowToken(), 0);
+                  if (!save()) return;
+                  Pages[] pages = new Pages[1];
+                  int id = ++job;
+                  work(() -> pages[0] = f.getName().toLowerCase().endsWith(".pdf") ? Pages.pdf(f, 2000)
+                          : Pages.image(ImageDecoder.decodeBitmap(ImageDecoder.createSource(f), (d, info, src) -> {
+                              int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                              if (big > 4000) d.setTargetSampleSize(big / 4000 + 1);
+                              d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                          })), () -> {
+                      if (id != job || project == null || result) { pages[0].close(); return; }
+                      hideKeys();
                       result = true;
                       LinearLayout root = screen();
                       root.addView(bar(f.getName()));
-                      root.addView(new ZoomView(this, pages, 0), new LinearLayout.LayoutParams(-1, 0, 1));
+                      root.addView(new ZoomView(this, pages[0], 0), new LinearLayout.LayoutParams(-1, 0, 1));
                       show(root);
-                  } catch (Exception e) { fail(e.toString()); }
+                  });
+              }
+
+              private void hideKeys() {
+                  ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                          .hideSoftInputFromWindow(editor.getWindowToken(), 0);
               }
 
               void make(boolean dir) {
@@ -1516,7 +1742,8 @@ jobs:
                   i.addCategory(Intent.CATEGORY_OPENABLE);
                   i.setType("*/*");
                   i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                  startActivityForResult(i, PICK);
+                  try { startActivityForResult(i, PICK); }
+                  catch (ActivityNotFoundException e) { toast(L.t("no_app")); }
               }
 
               @Override
@@ -1531,21 +1758,24 @@ jobs:
                       for (int i = 0; i < data.getClipData().getItemCount(); i++)
                           uris.add(data.getClipData().getItemAt(i).getUri());
                   else uris.add(data.getData());
-                  for (Uri u : uris) {
-                      String name = "file";
-                      try (Cursor c = getContentResolver().query(u,
-                              new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                          if (c != null && c.moveToFirst()) name = c.getString(0).replace('/', '_');
+                  File into = folder, owner = project;
+                  work(() -> {
+                      Files.createDirectories(into.toPath());
+                      for (Uri u : uris) {
+                          String name = nameOf(u);
+                          File to = new File(into, name);
+                          for (int i = 2; to.exists(); i++) to = new File(into, i + "_" + name);
+                          try (InputStream in = getContentResolver().openInputStream(u)) {
+                              if (in == null) throw new IOException(name);
+                              Store.copy(in, to);
+                          } catch (Exception e) { runOnUiThread(() -> fail(Server.reason(e))); }
                       }
-                      File to = new File(folder, name);
-                      for (int i = 2; to.exists(); i++) to = new File(folder, i + "_" + name);
-                      try (InputStream in = getContentResolver().openInputStream(u)) {
-                          Files.copy(in, to.toPath());
-                      } catch (Exception e) { fail(e.toString()); }
-                  }
-                  expanded.add(folder);
-                  fillTree();
-                  drawer.open(true);
+                  }, () -> {
+                      if (!owner.equals(project) || drawer == null || result) return;
+                      expanded.add(into);
+                      fillTree();
+                      drawer.open(true);
+                  });
               }
 
               @Override
@@ -1557,12 +1787,12 @@ jobs:
               boolean save() {
                   if (!dirty || editor == null || current == null) return true;
                   try {
-                      Files.write(current.toPath(), editor.getText().toString().getBytes("UTF-8"));
+                      Store.save(current, editor.getText().toString());
                       dirty = false;
                       project.setLastModified(System.currentTimeMillis());
                       return true;
                   } catch (IOException e) {
-                      fail(e.toString());
+                      fail(L.t("unsaved") + ": " + Server.reason(e));
                       return false;
                   }
               }
@@ -1571,37 +1801,17 @@ jobs:
 
               void compile(boolean image) {
                   if (!save()) return;
+                  File main = new File(project, "main.tex");
                   String src;
                   try {
-                      src = new String(Files.readAllBytes(new File(project, "main.tex").toPath()), "UTF-8");
-                  } catch (IOException e) { toast("main.tex?"); return; }
+                      src = Store.read(main);
+                      // server matnni UTF-8 da oladi
+                      if (!java.nio.charset.StandardCharsets.UTF_8.equals(Store.charset(Files.readAllBytes(main.toPath()))))
+                          src = src.replaceAll("\\[(cp1251|latin1|koi8-r)\\](\\{inputenc\\})", "[utf8]$2");
+                  } catch (IOException e) { toast(L.t("no_main")); return; }
                   String engine = ENGINES[prefs.getInt("tex", 0)];
-                  int offset = 0;
-                  boolean snippet = !src.contains("\\documentclass");
-                  if (snippet) {
-                      StringBuilder packs = new StringBuilder();
-                      java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                              "(?m)^[ \\t]*\\\\usepackage(\\[[^\\]]*\\])?\\{[^}]*\\}[ \\t]*$").matcher(src);
-                      while (m.find()) packs.append(m.group()).append('\n');
-                      src = m.reset().replaceAll("%");
-                      String head = "\\documentclass[12pt]{article}\n"
-                              + (engine.equals("pdflatex")
-                                  ? "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n"
-                                  : "\\usepackage{fontspec}\n")
-                              + "\\usepackage{amsmath,amssymb,graphicx}\n"
-                              + "\\usepackage[" + (image
-                                  ? "paperwidth=14cm,paperheight=500cm,textwidth=12cm,top=1cm,bottom=1cm"
-                                  : "a4paper,margin=2cm") + "]{geometry}\n"
-                              + (image ? "\\pagestyle{empty}\n" : "")
-                              + packs + "\\begin{document}\n";
-                      offset = head.split("\n").length;
-                      src = head + src + "\n\\end{document}\n";
-                  } else if (image) {
-                      // qator raqamlari siljimasligi uchun shu qatorning o'ziga qo'shiladi
-                      src = src.replace("\\begin{document}", "\\begin{document}\\pagestyle{empty}");
-                  }
-                  ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                          .hideSoftInputFromWindow(editor.getWindowToken(), 0);
+                  Tex.Doc doc = Tex.wrap(src, image, engine.equals("pdflatex"));
+                  hideKeys();
 
                   result = true;
                   LinearLayout root = screen();
@@ -1619,77 +1829,136 @@ jobs:
                   root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
                   show(root);
 
-                  int id = ++job, lines = offset;
-                  String tex = src, line = L.t("line");
-                  File dir = project, pdf = new File(getCacheDir(), "out" + id + ".pdf");
+                  stop();
+                  int id = job;
+                  Server.Call link = call;
+                  String text = src;
+                  File dir = project;
                   int width = Math.min(2160, getResources().getDisplayMetrics().widthPixels * 2);
+                  Report report = new Report(this, dir, doc, engine, link);
                   new Thread(() -> {
                       try {
-                          File cached = Server.cached(getCacheDir(), dir, tex, engine);
-                      boolean hit = cached.exists();
-                      if (hit) Files.copy(cached.toPath(), pdf.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                      else Server.compile(dir, tex, engine, lines, line, pdf);
-                          List<Bitmap> pages = image ? Render.images(pdf) : Render.pages(pdf, width);
-                          double cm = 12;
-                          for (int i = 0; i < 1 && !hit && image && snippet && pages.size() == 1; i++) {
-                              Bitmap p = pages.get(0);
-                              double r = (double) p.getWidth() / p.getHeight();
-                              if (r <= RATIO * 1.03 || cm <= 5) break;
-                              double next = Math.max(5, cm * Math.sqrt(RATIO / r));
-                              String narrow = tex.replace("paperwidth=14cm", "paperwidth=" + (float) (next + 2) + "cm")
-                                      .replace("textwidth=12cm", "textwidth=" + (float) next + "cm");
-                              Server.compile(dir, narrow, engine, lines, line, pdf);
-                              pages = Render.images(pdf);
-                              cm = next;
+                          report.check(text);
+                          File store = new File(getCacheDir(), "pdf"), shared = new File(getCacheDir(), Share.DIR);
+                          Files.createDirectories(store.toPath());
+                          Store.trim(store, 30);
+                          Store.trim(shared, 6);
+                          File[] stale = getCacheDir().listFiles((d, n) -> n.matches("(c_|out).*\\.pdf"));   // eski versiya keshi
+                          if (stale != null) for (File f : stale) f.delete();
+                          File box = new File(shared, String.valueOf(System.currentTimeMillis()));
+                          Files.createDirectories(box.toPath());
+                          String name = dir.getName();
+                          File pdf = new File(box, name + ".pdf"), cached = Server.cached(store, dir, doc.text, engine);
+                          boolean hit = false;
+                          List<File> images = new ArrayList<>();
+                          Pages pages = null;
+                          if (cached.exists()) try {
+                              Files.copy(cached.toPath(), pdf.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                              if (image) images = Render.images(pdf, box, name, RATIO).files;
+                              else pages = Pages.pdf(pdf, width);
+                              cached.setLastModified(System.currentTimeMillis());
+                              hit = true;
+                          } catch (IOException | RuntimeException e) { cached.delete(); }   // buzuq kesh: qaytadan olinadi
+                          if (!hit) {
+                              Server.compile(dir, doc.text, engine, pdf, link, report.skipped);
+                              if (image) {
+                                  Render.Shot shot = Render.images(pdf, box, name, RATIO);
+                                  images = shot.files;
+                                  if (doc.snippet && images.size() == 1 && shot.ratio > RATIO * 1.03 && !link.off) {
+                                      double cm = Math.max(5, 12 * Math.sqrt(RATIO / shot.ratio));
+                                      String narrow = doc.text.replace("paperwidth=14cm", "paperwidth=" + (float) (cm + 2) + "cm")
+                                              .replace("textwidth=12cm", "textwidth=" + (float) cm + "cm");
+                                      File box2 = new File(shared, box.getName() + "b"), pdf2 = new File(box2, pdf.getName());
+                                      try {
+                                          Files.createDirectories(box2.toPath());
+                                          Server.compile(dir, narrow, engine, pdf2, link, report.skipped);
+                                          images = Render.images(pdf2, box2, name, RATIO).files;
+                                          pdf = pdf2;
+                                      } catch (Exception e) { android.util.Log.w("BiTeX", e); }   // birinchi rasm tayyor, shu beriladi
+                                  }
+                              } else pages = Pages.pdf(pdf, width);
+                              try (InputStream in = new FileInputStream(pdf)) { Store.copy(in, cached); }
+                              catch (IOException e) { android.util.Log.w("BiTeX", e); }   // keshga sig'masa ham natija tayyor
                           }
-                          if (!hit) Files.copy(pdf.toPath(), cached.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                      if (image) for (int i = 0; i < pages.size(); i++) pages.set(i, Render.fit(pages.get(i), RATIO));
-                          List<Bitmap> done = pages;
+                          if (image) pages = Pages.files(images);
+                          Pages shown = pages;
+                          List<File> pngs = images;
+                          File file = pdf;
                           runOnUiThread(() -> {
-                              if (id != job) return;
+                              if (id != job) { shown.close(); return; }
                               // to'liq kenglik: 12 sm matn va chetlari
                               int reference = image ? (int) (12 / 2.54 * 72 * Render.SCALE) + 2 * Render.PAD : 0;
                               int place = root.indexOfChild(sv);
                               root.removeView(sv);
-                              root.addView(new ZoomView(this, done, reference), place,
-                                      new LinearLayout.LayoutParams(-1, 0, 1));
-                              root.addView(image
-                                      ? ui.action(R.drawable.ic_download, L.t("save_images"), () -> saveImages(done, dir.getName()))
-                                      : ui.action(R.drawable.ic_download, L.t("download_pdf"), () -> downloadPdf(pdf, dir.getName())));
+                              root.addView(new ZoomView(this, shown, reference), place, new LinearLayout.LayoutParams(-1, 0, 1));
+                              LinearLayout foot = ui.row();
+                              foot.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
+                              foot.addView(ui.action(R.drawable.ic_download, L.t(image ? "save_images" : "download_pdf"),
+                                      image ? () -> saveImages(pngs, name) : () -> downloadPdf(file, name)),
+                                      new LinearLayout.LayoutParams(0, ui.dp(52), 1));
+                              foot.addView(ui.tool(R.drawable.ic_share, () -> share(image ? pngs : Collections.singletonList(file),
+                                      image ? "image/png" : "application/pdf")));
+                              foot.addView(report.button());
+                              root.addView(foot);
                           });
                       } catch (Throwable e) {
-                          runOnUiThread(() -> {
-                              if (id != job) return;
-                              if (e instanceof java.net.UnknownHostException || e instanceof java.net.SocketException) {
-                                  LinearLayout off = ui.column();
-                                  off.setGravity(Gravity.CENTER);
-                                  off.addView(ui.image(R.drawable.ic_offline, Ui.t[7]), ui.dp(72), ui.dp(72));
-                                  TextView msg = ui.bold(L.t("offline"), 17, Ui.t[2]);
-                                  msg.setGravity(Gravity.CENTER);
-                                  msg.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), 0);
-                                  off.addView(msg);
-                                  int place = root.indexOfChild(sv);
-                                  root.removeView(sv);
-                                  root.addView(off, place, new LinearLayout.LayoutParams(-1, 0, 1));
-                                  return;
-                              }
-                              out.removeAllViews();
-                              TextView h = ui.bold(L.t("error"), 18, 0xffff453a);
-                              h.setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8));
-                              out.addView(h);
-                              TextView m = ui.text(e instanceof Server.CompileError ? e.getMessage() : e.toString(),
-                                      13.5f, Ui.t[2]);
-                              m.setTextIsSelectable(true);
-                              m.setTypeface(Typeface.MONOSPACE);
-                              m.setBackground(ui.round(Ui.t[1], 14));
-                              m.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14));
-                              out.addView(m);
-                          });
+                          runOnUiThread(() -> { if (id == job) broken(root, sv, out, report, e); });
                       }
                   }).start();
               }
 
+              /** PDF chiqmagan holat: internet yo'q yoki xatolar ro'yxati. */
+              private void broken(LinearLayout root, ScrollView sv, LinearLayout out, Report report, Throwable e) {
+                  String log = e instanceof Server.CompileError ? ((Server.CompileError) e).log : null;
+                  if (log == null) {
+                      boolean offline = e instanceof java.net.UnknownHostException;
+                      LinearLayout off = ui.column();
+                      off.setGravity(Gravity.CENTER);
+                      off.addView(ui.image(offline ? R.drawable.ic_offline : R.drawable.ic_warn, Ui.t[7]), ui.dp(72), ui.dp(72));
+                      TextView msg = ui.bold(Server.reason(e), 17, Ui.t[2]);
+                      msg.setGravity(Gravity.CENTER);
+                      msg.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), 0);
+                      off.addView(msg);
+                      int place = root.indexOfChild(sv);
+                      root.removeView(sv);
+                      root.addView(off, place, new LinearLayout.LayoutParams(-1, 0, 1));
+                      return;
+                  }
+                  out.removeAllViews();
+                  TextView h = ui.bold(L.t("error"), 18, 0xffff453a);
+                  h.setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8));
+                  out.addView(h);
+                  report.log(log);
+                  report.fill(out, null);
+                  if (report.errors() > 0) return;
+                  TextView m = ui.text(e.getMessage(), 13.5f, Ui.t[2]);
+                  m.setTextIsSelectable(true);
+                  m.setTypeface(Typeface.MONOSPACE);
+                  m.setBackground(ui.round(Ui.t[1], 14));
+                  m.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14));
+                  out.addView(m, 1, ui.margins(-1, -2, 0, 0, 0, 10));
+              }
+
               // ---------- Saqlash ----------
+
+              /** Android ulashish oynasi: fayl yo'li emas, vaqtinchalik ruxsatli manzil beriladi. */
+              void share(List<File> files, String mime) {
+                  try {
+                      ArrayList<Uri> uris = new ArrayList<>();
+                      for (File f : files) {
+                          if (!f.isFile()) throw new FileNotFoundException(L.t("e_gone"));
+                          uris.add(Share.uri(f));
+                      }
+                      Intent i = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE).setType(mime)
+                              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                      else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                      ClipData clip = new ClipData(files.get(0).getName(), new String[]{mime}, new ClipData.Item(uris.get(0)));
+                      for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
+                      i.setClipData(clip);
+                      startActivity(Intent.createChooser(i, null));
+                  } catch (Exception e) { fail(Server.reason(e)); }
+              }
 
               interface Writer { void write(OutputStream o) throws IOException; }
 
@@ -1698,12 +1967,19 @@ jobs:
                   v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                   v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
                   v.put(MediaStore.MediaColumns.RELATIVE_PATH, folderName);
+                  v.put(MediaStore.MediaColumns.IS_PENDING, 1);
                   Uri u = getContentResolver().insert(collection, v);
                   if (u == null) throw new IOException(name);
-                  try (OutputStream o = getContentResolver().openOutputStream(u)) {
-                      w.write(o);
+                  try {
+                      try (OutputStream o = getContentResolver().openOutputStream(u)) { w.write(o); }
+                      v.clear();
+                      v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                      getContentResolver().update(u, v, null, null);
+                      return u;
+                  } catch (IOException | RuntimeException e) {
+                      getContentResolver().delete(u, null, null);   // yarim fayl qolmasin
+                      throw e;
                   }
-                  return u;
               }
 
               /** Downloads'dagi shu nomli PDF ustiga yozadi, bo'lmasa yaratadi. */
@@ -1725,28 +2001,26 @@ jobs:
               }
 
               void downloadPdf(File pdf, String name) {
-                  try {
-                      Uri u = replace(name + ".pdf", pdf);
-                      Intent i = new Intent(Intent.ACTION_VIEW);
-                      i.setDataAndType(u, "application/pdf");
-                      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                      startActivity(i);
-                  } catch (ActivityNotFoundException e) {
-                      toast(L.t("no_reader"));
-                  } catch (Exception e) { fail(e.toString()); }
+                  Uri[] u = new Uri[1];
+                  work(() -> u[0] = replace(name + ".pdf", pdf), () -> {
+                      try {
+                          startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u[0], "application/pdf")
+                                  .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                      } catch (ActivityNotFoundException e) {
+                          success(L.t("saved"), "Download/" + name + ".pdf");   // ko'radigan ilova yo'q, lekin fayl saqlandi
+                      }
+                  });
               }
 
-              void saveImages(List<Bitmap> pages, String name) {
-                  try {
-                      long stamp = System.currentTimeMillis();
-                      for (int i = 0; i < pages.size(); i++) {
-                          Bitmap bm = pages.get(i);
+              void saveImages(List<File> images, String name) {
+                  long stamp = System.currentTimeMillis();
+                  work(() -> {
+                      for (int i = 0; i < images.size(); i++) {
+                          File f = images.get(i);
                           store(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, name + "_" + stamp + "_" + (i + 1) + ".png",
-                                  "image/png", Environment.DIRECTORY_PICTURES + "/LatexEditor",
-                                  o -> bm.compress(Bitmap.CompressFormat.PNG, 100, o));
+                                  "image/png", Environment.DIRECTORY_PICTURES + "/LatexEditor", o -> Files.copy(f.toPath(), o));
                       }
-                      success(L.t("saved"), "Pictures/LatexEditor");
-                  } catch (IOException e) { fail(e.toString()); }
+                  }, () -> success(L.t("saved"), "Pictures/LatexEditor"));
               }
           }
           END_OF_FILE
@@ -1768,9 +2042,25 @@ jobs:
               static final int MAX = (int) (15 / 2.54 * 72 * SCALE); // 15 sm
               static final int BAND = 1024;
 
-              static List<Bitmap> images(File pdf) throws IOException {
-                  try (PdfRenderer r = new PdfRenderer(ParcelFileDescriptor.open(
-                          pdf, ParcelFileDescriptor.MODE_READ_ONLY))) {
+              /** Tayyor PNG fayllar; ratio - birinchi bo'lakning (kengaytirishdan oldingi) eni/bo'yi. */
+              static final class Shot {
+                  final List<File> files = new ArrayList<>();
+                  double ratio;
+              }
+
+              static PdfRenderer open(File pdf) throws IOException {
+                  ParcelFileDescriptor d = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY);
+                  try {
+                      return new PdfRenderer(d);
+                  } catch (IOException | RuntimeException e) {
+                      d.close();
+                      throw e;
+                  }
+              }
+
+              /** Xotirada bir vaqtda faqat bitta bo'lak turadi: har biri tayyor bo'lishi bilan faylga yoziladi. */
+              static Shot images(File pdf, File dir, String name, float shape) throws IOException {
+                  try (PdfRenderer r = open(pdf)) {
                       List<int[]> segs = new ArrayList<>();           // sahifa, yuqori, past
                       List<boolean[]> rows = new ArrayList<>();
                       int left = Integer.MAX_VALUE, right = 0;
@@ -1821,7 +2111,7 @@ jobs:
                               }
                           }
                       }
-                      if (segs.isEmpty()) throw new IOException("empty");
+                      if (segs.isEmpty()) throw new IOException(L.t("e_empty"));
                       int gap = 50, total = -gap;
                       for (boolean[] a : rows) total += a.length + gap;
                       boolean[] ink = new boolean[total];
@@ -1831,7 +2121,8 @@ jobs:
                           at += a.length + gap;
                       }
                       List<Integer> cuts = Split.cuts(ink, MAX - 2 * PAD);
-                      List<Bitmap> out = new ArrayList<>();
+                      Shot out = new Shot();
+                      java.nio.file.Files.createDirectories(dir.toPath());
                       for (int k = 0; k + 1 < cuts.size(); k++) {
                           int a = cuts.get(k), b = cuts.get(k + 1);
                           while (a < b - 1 && !ink[a]) a++;
@@ -1854,7 +2145,15 @@ jobs:
                               }
                               top += len + gap;
                           }
-                          out.add(bm);
+                          if (k == 0) out.ratio = (double) bm.getWidth() / bm.getHeight();
+                          Bitmap whole = fit(bm, shape);
+                          File png = new File(dir, name + "_" + (k + 1) + ".png");
+                          try (OutputStream o = new BufferedOutputStream(new FileOutputStream(png), 1 << 16)) {
+                              if (!whole.compress(Bitmap.CompressFormat.PNG, 100, o)) throw new IOException(png.getName());
+                          }
+                          out.files.add(png);
+                          if (whole != bm) whole.recycle();
+                          bm.recycle();
                       }
                       return out;
                   }
@@ -1869,29 +2168,6 @@ jobs:
                   new Canvas(out).drawBitmap(b, 0, (h - b.getHeight()) / 2f, null);
                   return out;
               }
-
-              /** Ko'rish uchun sahifalar; xotira chegarasiga qarab aniqlik tanlanadi. */
-              static List<Bitmap> pages(File pdf, int maxWidth) throws IOException {
-                  List<Bitmap> out = new ArrayList<>();
-                  try (PdfRenderer r = new PdfRenderer(ParcelFileDescriptor.open(
-                          pdf, ParcelFileDescriptor.MODE_READ_ONLY))) {
-                      int n = Math.min(30, r.getPageCount());
-                      int width = (int) Math.min(maxWidth, Math.sqrt(24_000_000.0 / Math.max(1, n) / 1.42));
-                      for (int i = 0; i < n; i++) {
-                          try (PdfRenderer.Page p = r.openPage(i)) {
-                              float k = (float) width / p.getWidth();
-                              Bitmap bm = Bitmap.createBitmap(width, Math.max(1, Math.min(8000, (int) (p.getHeight() * k))),
-                                      Bitmap.Config.ARGB_8888);
-                              bm.eraseColor(Color.WHITE);
-                              Matrix m = new Matrix();
-                              m.setScale(k, k);
-                              p.render(bm, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                              out.add(bm);
-                          }
-                      }
-                  }
-                  return out;
-              }
           }
           END_OF_FILE
       - name: Server.java
@@ -1904,78 +2180,213 @@ jobs:
           import java.io.*;
           import java.net.*;
           import java.nio.file.Files;
-          import java.util.List;
+          import java.util.*;
           import java.util.regex.*;
 
           /** latex.ytotech.com bilan ishlash. */
           final class Server {
+              /** Server javob bergan, lekin PDF chiqmagan. log null bo'lsa, LaTeX logi yo'q. */
               static class CompileError extends Exception {
-                  CompileError(String m) { super(m); }
+                  final String log;
+                  CompileError(String m, String log) { super(m); this.log = log; }
               }
 
-              static void compile(File project, String tex, String engine, int offset, String lineWord, File out)
+              /** Bitta so'rov; ekrandan chiqilganda uziladi. */
+              static final class Call {
+                  private volatile HttpURLConnection link;
+                  volatile boolean off;
+
+                  void cancel() {
+                      off = true;
+                      HttpURLConnection c = link;
+                      if (c != null) new Thread(c::disconnect).start();
+                  }
+              }
+
+              private static final int MAX_SEND = 8_000_000, MAX_READ = 60_000_000;
+
+              /** skipped: sig'magani uchun yuborilmagan fayllar. */
+              static void compile(File project, String tex, String engine, File out, Call call, Collection<String> skipped) throws Exception {
+                  byte[] pdf = post(project, tex, engine, true, call, skipped);
+                  Files.write(out.toPath(), pdf);
+              }
+
+              /** PDF chiqqan hujjatning logi: nusxasi oxirida ataylab xato qilinadi. */
+              static String log(File project, String tex, String engine, Call call) throws Exception {
+                  int at = Tex.mask(tex).indexOf("\\begin{document}");
+                  if (at < 0) return null;
+                  try {
+                      post(project, tex.substring(0, at) + Diagnose.PROBE + tex.substring(at), engine, false, call, new ArrayList<>());
+                      return null;
+                  } catch (CompileError e) {
+                      if (e.log == null) throw e;
+                      return e.log;
+                  }
+              }
+
+              private static byte[] post(File project, String tex, String engine, boolean force, Call call, Collection<String> skipped)
                       throws Exception {
-                  JSONArray res = new JSONArray().put(new JSONObject().put("main", true).put("content", prepare(placeholders(tex, project))));
-                  add(res, project, "", new long[]{0});
+                  JSONArray res = new JSONArray().put(new JSONObject().put("main", true)
+                          .put("content", prepare(placeholders(tex, project, null))));
+                  for (File f : pick(project, tex, skipped))
+                      res.put(new JSONObject().put("path", path(project, f)).put("file",
+                              Base64.encodeToString(Files.readAllBytes(f.toPath()), Base64.NO_WRAP)));
                   JSONObject body = new JSONObject().put("compiler", engine).put("resources", res);
-                  HttpURLConnection c = (HttpURLConnection)
-                          new URL("https://latex.ytotech.com/builds/sync").openConnection();
-                  c.setConnectTimeout(20000);
-                  c.setReadTimeout(120000);
-                  c.setDoOutput(true);
-                  c.setRequestProperty("Content-Type", "application/json");
-                  try (OutputStream os = c.getOutputStream()) {
-                      os.write(body.toString().getBytes("UTF-8"));
+                  if (!force) body.put("options", new JSONObject().put("compiler", new JSONObject().put("force", false)));
+                  byte[] data = body.toString().getBytes("UTF-8");
+                  HttpURLConnection c = (HttpURLConnection) new URL("https://latex.ytotech.com/builds/sync").openConnection();
+                  call.link = c;
+                  try {
+                      if (call.off) throw new IOException("cancelled");
+                      c.setConnectTimeout(20000);
+                      c.setReadTimeout(120000);
+                      c.setDoOutput(true);
+                      c.setFixedLengthStreamingMode(data.length);
+                      c.setRequestProperty("Content-Type", "application/json");
+                      try (OutputStream os = c.getOutputStream()) { os.write(data); }
+                      int code = c.getResponseCode();
+                      if (code >= 300) {
+                          String raw = "";
+                          try (InputStream err = c.getErrorStream()) { if (err != null) raw = new String(read(err), "UTF-8"); }
+                          throw failure(code, raw, c.getHeaderField("Retry-After"));
+                      }
+                      byte[] pdf;
+                      try (InputStream in = c.getInputStream()) { pdf = read(in); }
+                      if (!isPdf(pdf)) throw new CompileError(L.t("e_answer"), null);
+                      return pdf;
+                  } finally { c.disconnect(); }
+              }
+
+              static boolean isPdf(byte[] b) {
+                  String head = new String(b, 0, Math.min(b.length, 1024), java.nio.charset.StandardCharsets.ISO_8859_1);
+                  return b.length > 100 && head.contains("%PDF-");
+              }
+
+              private static CompileError failure(int code, String raw, String retry) {
+                  String log = null, error = "", message = "";
+                  try {
+                      JSONObject o = new JSONObject(raw), files = o.optJSONObject("log_files");
+                      error = o.optString("error");
+                      message = o.optString("message");
+                      log = o.optString("logs");
+                      // .log faylida faqat oxirgi o'tish bor
+                      if (files != null) for (Iterator<String> k = files.keys(); k.hasNext(); ) {
+                          String name = k.next();
+                          if (name.startsWith("__main_document__") && !files.optString(name).isEmpty()) log = files.optString(name);
+                      }
+                  } catch (JSONException e) { /* JSON emas: pastda umumiy xabar beriladi */ }
+                  if (log != null && log.isEmpty()) log = null;
+                  if (code == 429) {
+                      String wait = retry != null && retry.matches("\\d+") ? " (" + (Integer.parseInt(retry) + 59) / 60 + " min)" : "";
+                      return new CompileError(L.t("e_limit") + wait, null);
                   }
-                  if (c.getResponseCode() >= 300) {
-                      InputStream err = c.getErrorStream();
-                      String raw = err == null ? "" : new String(read(err), "UTF-8");
-                      throw new CompileError(explain(c.getResponseCode(), raw, offset, lineWord));
+                  if (code == 413) return new CompileError(L.t("e_big"), null);
+                  if (error.equals("COMPILATION_TIMEOUT")) return new CompileError(L.t("e_timeout"), log);
+                  if (log == null) return new CompileError(L.t("e_server") + " (" + code + (error.isEmpty() ? "" : ", " + error) + ")"
+                          + (message.isEmpty() ? "" : "\n" + message), null);
+                  return new CompileError(log.substring(Math.max(0, log.length() - 2000)), log);
+              }
+
+              /** Xatoning foydalanuvchiga tushunarli matni. */
+              static String reason(Throwable e) {
+                  if (e instanceof CompileError) return e.getMessage();
+                  if (e instanceof SocketTimeoutException) return L.t("e_timeout");
+                  if (e instanceof UnknownHostException) return L.t("offline");
+                  if (e instanceof SocketException || e instanceof javax.net.ssl.SSLException) return L.t("e_connect");
+                  if (e instanceof OutOfMemoryError) return L.t("e_memory");
+                  String m = e.getMessage();
+                  return m == null || m.isEmpty() ? e.toString() : m;
+              }
+
+              // ---------- kesh ----------
+
+              /** Bir xil matn va fayllar uchun tayyor PDF manzili. */
+              static File cached(File cache, File project, String tex, String engine) throws Exception {
+                  java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                  md.update(("v5\0" + engine + "\0" + L.lang + "\0" + java.time.LocalDate.now() + "\0" + tex + "\0").getBytes("UTF-8"));
+                  for (File f : files(project)) {
+                      md.update((path(project, f) + "\0" + f.length() + "\0").getBytes("UTF-8"));
+                      if (f.length() > MAX_SEND) md.update((f.lastModified() + "\0").getBytes("UTF-8"));
+                      else md.update(Files.readAllBytes(f.toPath()));
                   }
-                  try (InputStream in = c.getInputStream()) {
-                      Files.write(out.toPath(), read(in));
+                  StringBuilder s = new StringBuilder();
+                  for (byte b : md.digest()) s.append(String.format(Locale.ROOT, "%02x", b));
+                  return new File(cache, s + ".pdf");
+              }
+
+              private static String path(File project, File f) { return f.getPath().substring(project.getPath().length() + 1); }
+
+              /** main.tex dan boshqa barcha fayllar, tartib bilan. */
+              static List<File> files(File project) {
+                  List<File> out = new ArrayList<>();
+                  list(project, project, out);
+                  return out;
+              }
+
+              private static void list(File project, File dir, List<File> out) {
+                  File[] files = dir.listFiles();
+                  if (files == null) return;
+                  Arrays.sort(files);
+                  for (File f : files) {
+                      if (f.getName().startsWith(".")) continue;
+                      if (f.isDirectory()) { list(project, f, out); continue; }
+                      String p = path(project, f);
+                      if (!p.equals("main.tex") && !p.equals("main.pdf")) out.add(f);
                   }
               }
 
-          /** Bir xil matn va fayllar uchun tayyor PDF manzili. */
-          static File cached(File cache, File project, String tex, String engine) throws Exception {
-              java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
-              md.update(("v4" + engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
-              stamp(md, project, "");
-              return new File(cache, "c_" + new java.math.BigInteger(1, md.digest()).toString(16) + ".pdf");
-          }
-
-          static void stamp(java.security.MessageDigest md, File dir, String prefix) throws Exception {
-              File[] files = dir.listFiles();
-              if (files == null) return;
-              java.util.Arrays.sort(files);
-              for (File f : files) {
-                  String path = prefix + f.getName();
-                  if (f.getName().startsWith(".") || path.equals("main.tex") || path.equals("main.pdf")) continue;
-                  if (f.isDirectory()) stamp(md, f, path + "/");
-                  else md.update((path + f.length() + ":" + f.lastModified()).getBytes("UTF-8"));
+              /** Hammasi sig'masa, avval matn va nomi uchraydigan fayllar olinadi. */
+              static List<File> pick(File project, String tex, Collection<String> skipped) throws IOException {
+                  List<File> all = files(project);
+                  long total = 0;
+                  for (File f : all) total += f.length();
+                  if (total <= MAX_SEND) return all;
+                  StringBuilder text = new StringBuilder(tex);
+                  Map<File, Integer> rank = new HashMap<>();
+                  for (File f : all) if (f.getName().matches("(?i).*\\.(tex|sty|cls|bib|bst|cfg|def)") && f.length() < 1_000_000) {
+                      rank.put(f, 0);
+                      text.append('\n').append(Store.read(f));
+                  }
+                  for (File f : all) if (!rank.containsKey(f)) {
+                      String stem = f.getName().replaceFirst("\\.[^.]*$", "");
+                      rank.put(f, text.indexOf(stem) >= 0 ? 1 : 2);
+                  }
+                  all.sort(Comparator.<File>comparingInt(rank::get).thenComparingLong(File::length));
+                  List<File> out = new ArrayList<>();
+                  long size = 0;
+                  for (File f : all)
+                      if (size + f.length() <= MAX_SEND) { size += f.length(); out.add(f); }
+                      else skipped.add(path(project, f));
+                  return out;
               }
-          }
 
               /** Yo'q yoki buzuq rasm o'rniga nomi yozilgan to'rtburchak qo'yadi. Qatorlar soni o'zgarmaydi. */
-              static String placeholders(String tex, File project) {
-                  List<String> dirs = new java.util.ArrayList<>();
+              static String placeholders(String tex, File project, List<Diagnose.Issue> found) {
+                  String mask = Tex.mask(tex);
+                  List<String> dirs = new ArrayList<>();
                   dirs.add("");
-                  Matcher g = Pattern.compile("\\\\graphicspath\\s*\\{((?:\\s*\\{[^{}]*\\})+)\\s*\\}").matcher(tex);
+                  Matcher g = Pattern.compile("\\\\graphicspath\\s*\\{((?:\\s*\\{[^{}]*\\})+)\\s*\\}").matcher(mask);
                   while (g.find()) {
                       Matcher d = Pattern.compile("\\{([^{}]*)\\}").matcher(g.group(1));
                       while (d.find()) dirs.add(d.group(1));
                   }
-                  Matcher m = Pattern.compile("\\\\includegraphics\\*?\\s*(?:\\[[^\\]]*\\]\\s*)?\\{([^{}\\\\#]+)\\}").matcher(tex);
-                  StringBuffer b = new StringBuffer();
+                  Matcher m = Pattern.compile("\\\\includegraphics\\*?\\s*(?:\\[[^\\]]*\\]\\s*)?\\{([^{}\\\\#]+)\\}").matcher(mask);
+                  StringBuilder b = new StringBuilder();
+                  int at = 0;
                   while (m.find()) {
                       String name = m.group(1).trim();
                       if (name.startsWith("example-image") || hasImage(project, dirs, name)) continue;
-                      m.appendReplacement(b, Matcher.quoteReplacement("\\fbox{\\parbox[c][2cm][c]{4cm}{\\centering\\small\\ttfamily "
-                              + "Rasm topilmadi:\\newline\\detokenize{" + name + "}}}"));
+                      // fayl bor, lekin ochilmaydi: ko'pincha kengaytmasi turiga mos emas
+                      boolean broken = false;
+                      for (String dir : dirs) broken |= new File(project, dir + name).isFile();
+                      String why = L.t(broken ? "img_bad" : "img_none");
+                      if (found != null) found.add(new Diagnose.Issue(false, why + ": " + name, null, "main.tex", Tex.lines(tex, m.start())));
+                      b.append(tex, at, m.start()).append("\\fbox{\\parbox[c][2cm][c]{4cm}{\\centering\\small\\ttfamily ")
+                              .append(why).append(":\\newline\\detokenize{").append(name).append("}}}");
+                      for (int i = Tex.lines(m.group(), m.group().length()); i > 1; i--) b.append("%\n");
+                      at = m.end();
                   }
-                  m.appendTail(b);
-                  return b.toString();
+                  return b.append(tex.substring(at)).toString();
               }
 
               static boolean hasImage(File project, List<String> dirs, String name) {
@@ -2011,56 +2422,20 @@ jobs:
                   StringBuilder defs = new StringBuilder();
                   for (String f : new String[]{"tg", "ctg", "arctg", "arcctg", "sh", "ch", "cth", "cosec"})
                       defs.append("\\providecommand{\\").append(f).append("}{\\mathop{\\mathrm{").append(f).append("}}\\nolimits}");
-                  int cls = b.indexOf("\\documentclass");
+                  int cls = Tex.mask(b.toString()).indexOf("\\documentclass");
                   if (cls >= 0) b.insert(cls, "\\PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}\\PassOptionsToPackage{most}{tcolorbox}");
-                  int at = b.indexOf("\\begin{document}");
+                  int at = Tex.mask(b.toString()).indexOf("\\begin{document}");
                   if (at >= 0) b.insert(at, defs);
                   return b.toString();
               }
 
-              static void add(JSONArray res, File dir, String prefix, long[] size) throws Exception {
-                  File[] files = dir.listFiles();
-                  if (files == null) return;
-                  for (File f : files) {
-                      String path = prefix + f.getName();
-                      if (f.getName().startsWith(".") || path.equals("main.tex") || path.equals("main.pdf")) continue;
-                      if (f.isDirectory()) { add(res, f, path + "/", size); continue; }
-                      size[0] += f.length();
-                      if (size[0] > 8_000_000) throw new CompileError("> 8 MB");
-                      res.put(new JSONObject().put("path", path).put("file",
-                              Base64.encodeToString(Files.readAllBytes(f.toPath()), Base64.NO_WRAP)));
-                  }
-              }
-
-              /** Logdan asosiy xatoni va qator raqamini ajratadi. */
-              static String explain(int code, String raw, int offset, String lineWord) {
-                  String log = raw;
-                  try {
-                      JSONObject o = new JSONObject(raw);
-                      log = o.optString("logs", o.toString(2));
-                  } catch (JSONException ignored) { }
-                  StringBuilder s = new StringBuilder();
-                  Matcher m = Pattern.compile("(?m)^! (.*)$").matcher(log);
-                  Matcher l = Pattern.compile("(?m)^l\\.(\\d+) ?(.*)$").matcher(log);
-                  int from = 0;
-                  for (int i = 0; i < 3 && m.find(); i++) {
-                      s.append(m.group(1)).append('\n');
-                      from = Math.max(from, m.end());
-                      if (l.find(from)) {
-                          int n = Integer.parseInt(l.group(1)) - offset;
-                          if (n > 0) s.append(lineWord).append(' ').append(n).append(": ").append(l.group(2)).append('\n');
-                          from = l.end();
-                      }
-                      s.append('\n');
-                  }
-                  if (s.length() > 0) return s.toString().trim();
-                  return code + "\n" + log.substring(Math.max(0, log.length() - 2000));
-              }
-
               static byte[] read(InputStream in) throws IOException {
                   ByteArrayOutputStream o = new ByteArrayOutputStream();
-                  byte[] buf = new byte[8192];
-                  for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                  byte[] buf = new byte[1 << 16];
+                  for (int n; (n = in.read(buf)) > 0; ) {
+                      o.write(buf, 0, n);
+                      if (o.size() > MAX_READ) throw new IOException(L.t("e_big"));
+                  }
                   return o.toByteArray();
               }
           }
@@ -2269,8 +2644,24 @@ jobs:
                   return v;
               }
 
+              /** Urg'u rangi ustidagi yozuv: och urg'uli mavzuda qora. */
+              static int on() { return t == THEMES[4] ? 0xff000000 : -1; }
+
+              /** Ekran o'quvchi uchun tugma nomi: ic_undo -> "a_undo" matni. */
+              private String label(int res) { return L.t(a.getResources().getResourceEntryName(res).replaceFirst("^ic_", "a_")); }
+
+              /** Natija ekranidagi kichik tugma (asosiy tugma balandligida). */
+              ImageView tool(int res, Runnable action) {
+                  ImageView v = icon(res, t[3], t[1], action);
+                  v.setPadding(dp(14), dp(14), dp(14), dp(14));
+                  v.setBackground(press(t[1], 16));
+                  v.setLayoutParams(margins(dp(52), dp(52), 8, 0, 0, 0));
+                  return v;
+              }
+
               ImageView icon(int res, int tint, int bg, Runnable action) {
                   ImageView v = image(res, tint);
+                  v.setContentDescription(label(res));
                   v.setPadding(dp(9), dp(9), dp(9), dp(9));
                   v.setBackground(press(bg, 12));
                   v.setOnClickListener(x -> action.run());
@@ -2308,10 +2699,12 @@ jobs:
                   LinearLayout l = row();
                   l.setGravity(Gravity.CENTER);
                   l.setBackground(press(t[3], 16));
-                  int fg = t == THEMES[4] ? 0xff000000 : -1;
+                  int fg = on();
                   l.addView(image(res, fg), dp(22), dp(22));
                   TextView v = bold(s, 16, fg);
                   v.setPadding(dp(8), 0, 0, 0);
+                  v.setSingleLine();
+                  v.setEllipsize(android.text.TextUtils.TruncateAt.END);
                   l.addView(v);
                   l.setOnClickListener(x -> run.run());
                   l.setLayoutParams(margins(-1, dp(52), 16, 8, 16, 8));
@@ -2418,7 +2811,7 @@ jobs:
                       s.setPadding(dp(14), 0, 0, 0);
                       r.addView(s, new LinearLayout.LayoutParams(0, -2, 1));
                       if (i.on) {
-                          ImageView tick = image(R.drawable.ic_check, t == THEMES[4] ? 0xff000000 : -1);
+                          ImageView tick = image(R.drawable.ic_check, on());
                           tick.setPadding(dp(4), dp(4), dp(4), dp(4));
                           tick.setBackground(round(t[3], 12));
                           r.addView(tick, dp(24), dp(24));
@@ -2438,11 +2831,17 @@ jobs:
           import android.graphics.*;
           import android.view.*;
           import android.widget.OverScroller;
-          import java.util.List;
+          import java.util.*;
+          import java.util.concurrent.*;
 
           /** Ikki barmoq bilan kattalashadigan, silliq suriladigan sahifalar. */
           class ZoomView extends View {
-              private final List<Bitmap> pages;
+              private final Pages pages;
+              private final Map<Integer, Bitmap> ready = new HashMap<>();
+              private final Set<Integer> asked = new HashSet<>();
+              private final ExecutorService loader = Executors.newSingleThreadExecutor();
+              private final Paint paper = new Paint();
+              private volatile int first, last = -1;
               private final float reference, gap;
               private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
               private final OverScroller scroller;
@@ -2450,11 +2849,12 @@ jobs:
               private final GestureDetector touch;
               private float zoom = 1, x, y, fit, total;
 
-              ZoomView(Context c, List<Bitmap> pages, int referenceWidth) {
+              ZoomView(Context c, Pages pages, int referenceWidth) {
                   super(c);
                   this.pages = pages;
                   int w = referenceWidth;
-                  for (Bitmap b : pages) { w = Math.max(w, b.getWidth()); b.setHasMipMap(true); }
+                  for (int v : pages.w) w = Math.max(w, v);
+                  paper.setColor(Color.WHITE);
                   reference = w;
                   gap = 10 * getResources().getDisplayMetrics().density;
                   scroller = new OverScroller(c);
@@ -2505,7 +2905,7 @@ jobs:
               protected void onSizeChanged(int w, int h, int ow, int oh) {
                   fit = (w - 2 * gap) / reference;
                   total = gap;
-                  for (Bitmap b : pages) total += b.getHeight() * fit + gap;
+                  for (int v : pages.h) total += v * fit + gap;
                   clamp();
               }
 
@@ -2530,12 +2930,57 @@ jobs:
                   c.clipRect(0, 0, getWidth(), getHeight());
                   c.translate(-x, -y);
                   c.scale(zoom, zoom);
-                  float top = gap;
-                  for (Bitmap b : pages) {
-                      float w = b.getWidth() * fit, h = b.getHeight() * fit, left = (getWidth() - w) / 2;
-                      c.drawBitmap(b, null, new RectF(left, top, left + w, top + h), paint);
+                  float top = gap, from = y / zoom, to = (y + getHeight()) / zoom;
+                  int a = pages.count(), z = -1;
+                  for (int i = 0; i < pages.count(); i++) {
+                      float w = pages.w[i] * fit, h = pages.h[i] * fit, left = (getWidth() - w) / 2;
+                      if (top < to && top + h > from) {
+                          a = Math.min(a, i);
+                          z = i;
+                          Bitmap b = ready.get(i);
+                          RectF place = new RectF(left, top, left + w, top + h);
+                          if (b == null) c.drawRect(place, paper);
+                          else c.drawBitmap(b, null, place, paint);
+                      }
                       top += h + gap;
                   }
+                  first = a;
+                  last = z;
+                  for (int i = a; i <= z; i++) load(i);
+                  load(last + 1);
+                  load(first - 1);
+              }
+
+              /** Ko'rinib turgan va qo'shni sahifalargina xotirada turadi. */
+              private void load(int i) {
+                  if (i < 0 || i >= pages.count() || last < 0 || ready.containsKey(i) || !asked.add(i) || loader.isShutdown()) return;
+                  loader.execute(() -> {
+                      Bitmap b = null;
+                      // navbat kelguncha o'tib ketilgan sahifa chizilmaydi
+                      boolean needed = i >= first - 1 && i <= last + 1;
+                      if (needed) try {
+                          b = pages.load(i);
+                          b.setHasMipMap(true);
+                      } catch (Exception | OutOfMemoryError e) { android.util.Log.w("BiTeX", e); }
+                      Bitmap done = b;
+                      post(() -> {
+                          if (done != null || !needed) asked.remove(i);
+                          if (done != null) {
+                              ready.put(i, done);
+                              ready.keySet().removeIf(k -> k < first - 1 || k > last + 1);
+                          }
+                          if (done != null || !needed) invalidate();
+                      });
+                  });
+              }
+
+              @Override
+              protected void onDetachedFromWindow() {
+                  super.onDetachedFromWindow();
+                  ready.clear();
+                  if (loader.isShutdown()) return;
+                  loader.execute(pages::close);
+                  loader.shutdown();
               }
           }
           END_OF_FILE
@@ -2939,14 +3384,14 @@ jobs:
 
               /** rank: 0 - paket, 1 - rang, 2 - lavha. */
               static String add(String s, String block, int rank) {
-                  int doc = s.indexOf("\\begin{document}"), sep = s.indexOf(SEP);
+                  int doc = Tex.mask(s).indexOf("\\begin{document}"), sep = s.indexOf(SEP);
                   int limit = sep >= 0 ? sep : doc >= 0 ? doc : s.length();
                   int at = end(s, limit, rank);
                   String head = s.substring(0, at);
                   if (at > 0 && !head.endsWith("\n")) head += "\n";
                   String r = head + block + s.substring(at);
                   if (sep >= 0) return r;
-                  int d = r.indexOf("\\begin{document}");
+                  int d = Tex.mask(r).indexOf("\\begin{document}");
                   int p = d >= 0 ? d : end(r, r.length(), 2);
                   String before = r.substring(0, p).replaceAll("\\s+$", "");
                   String after = r.substring(p).replaceFirst("^(\\s*\\n)+", "");
@@ -2955,33 +3400,21 @@ jobs:
 
               /** Darajasi rank dan oshmaydigan oxirgi preambula buyrug'idan keyingi joy. */
               private static int end(String s, int limit, int rank) {
+                  String m = Tex.mask(s);
                   java.util.regex.Matcher x = java.util.regex.Pattern.compile("(?m)^[ \\t]*\\\\(documentclass|usepackage|"
-                          + "usetikzlibrary|tcbuselibrary|definecolor|providecolor|colorlet|newtcolorbox)\\b").matcher(s);
+                          + "usetikzlibrary|tcbuselibrary|definecolor|providecolor|colorlet|newtcolorbox)\\b").matcher(m);
                   int at = 0;
                   while (x.find() && x.start() < limit) {
                       String n = x.group(1);
                       boolean box = n.equals("newtcolorbox");
                       int k = box ? 2 : n.contains("color") && !n.startsWith("tcb") ? 1 : 0;
                       if (k > rank) continue;
-                      int i = box ? close(s, x.end()) : x.end();
-                      int line = s.indexOf('\n', i);
+                      // argumentlar bir necha qatorga cho'zilishi mumkin
+                      int i = Tex.args(m, x.end(), n.endsWith("definecolor") || n.equals("providecolor") ? 3 : box || k == 1 ? 2 : 1);
+                      int line = s.indexOf('\n', i < 0 ? x.end() : i);
                       at = Math.max(at, line < 0 ? s.length() : line + 1);
                   }
                   return at;
-              }
-
-              /** \newtcolorbox{nom}[..]{sozlamalar}: ikkinchi {..} guruhining oxiri. */
-              private static int close(String s, int from) {
-                  int depth = 0, square = 0, groups = 0;
-                  for (int i = from; i < s.length(); i++) {
-                      char c = s.charAt(i);
-                      if (c == '\\') i++;
-                      else if (c == '[' && depth == 0) square++;
-                      else if (c == ']' && depth == 0) square--;
-                      else if (c == '{') depth++;
-                      else if (c == '}' && --depth == 0 && square == 0 && ++groups == 2) return i + 1;
-                  }
-                  return from;
               }
 
               /** Ochiq muharrirga qo'shadi: faqat o'zgargan qism almashadi, kursor joyida qoladi. */
@@ -3021,7 +3454,7 @@ jobs:
 
               float barPt() { return bar / 10f * (barMm ? 2.8453f : 1); }
 
-              String head() { return title.trim().isEmpty() ? "Sarlavha" : title; }
+              String head() { return title.trim().isEmpty() ? L.t("box_head") : title; }
               boolean grad = false, shadow = false;
 
               /** 12 sm: ilovadagi PNG rejimi matn kengligi. */
@@ -3228,7 +3661,19 @@ jobs:
               }
 
           static String escape(String s) {
-                  return s.replaceAll("(?<!\\\\)([&%#_])", "\\\\$1");
+                  int dollars = 0;
+                  for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '$' && !Tex.escaped(s, i)) dollars++;
+                  StringBuilder b = new StringBuilder();
+                  boolean math = false;
+                  for (int i = 0; i < s.length(); i++) {
+                      char c = s.charAt(i);
+                      if (!Tex.escaped(s, i)) {
+                          if (c == '$' && dollars % 2 == 0) math = !math;   // formula ichidagi _ va & o'z ma'nosida qoladi
+                          if (c == '%' || c == '#' || !math && (c == '&' || c == '_')) b.append('\\');
+                      }
+                      b.append(c);
+                  }
+                  return b.toString();
               }
 
               // ---------- namunaviy chizma ----------
@@ -3339,7 +3784,7 @@ jobs:
               private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
               private final Typeface regular, bold;
               private Canvas canvas;
-              String body = "Matn";
+              String body = L.t("body");
 
               /** span - lavha kengligi (pt), margin - atrofidagi bo'shliq (pt). */
               LavhaView(Context c, Lavha box, float span, float margin) {
@@ -3447,7 +3892,7 @@ jobs:
               private final List<LavhaView> thumbs = new ArrayList<>();
               private final List<Lavha> samples = new ArrayList<>();
               private EditText title, name;
-              private String inner = "Matn";
+              private String inner = L.t("body");
               private Dialog window;
 
               LavhaDialog(MainActivity m) { this.m = m; ui = m.ui; }
@@ -3898,7 +4343,7 @@ jobs:
               private String mainText() throws java.io.IOException {
                   java.io.File f = new java.io.File(m.project, "main.tex");
                   return f.equals(m.current) ? m.editor.getText().toString()
-                          : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+                          : Store.read(f);
               }
 
               private boolean declared(java.io.File f, java.util.regex.Pattern p) throws java.io.IOException {
@@ -3909,7 +4354,7 @@ jobs:
                   }
                   if (!f.getName().matches(".*\\.(tex|sty|cls)")) return false;
                   String s = f.equals(m.current) ? m.editor.getText().toString()
-                          : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+                          : Store.read(f);
                   return p.matcher(s).find();
               }
 
@@ -3937,7 +4382,7 @@ jobs:
                       String s = mainText();
                       if (rank < 2 && s.contains(block.trim())) return;
                       if (main.equals(m.current)) Preamble.into(m.editor, block, rank);
-                      else java.nio.file.Files.write(main.toPath(), Preamble.add(s, block, rank).getBytes("UTF-8"));
+                      else Store.save(main, Preamble.add(s, block, rank));
                   } catch (java.io.IOException e) { m.fail(e.toString()); }
               }
 
@@ -4123,7 +4568,7 @@ jobs:
               void show() {
                   int a = Math.max(0, Math.min(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
                   int b = Math.max(a, Math.max(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
-                  inner = a < b ? m.editor.getText().subSequence(a, b).toString() : "Matn";
+                  inner = a < b ? m.editor.getText().subSequence(a, b).toString() : L.t("body");
 
                   LinearLayout panel = ui.column();
                   panel.setBackground(ui.round(Ui.t[0], 22));
@@ -4523,7 +4968,7 @@ jobs:
               private String mainText() throws java.io.IOException {
                   java.io.File main = mainFile();
                   if (m.editor != null && main.equals(m.current)) return m.editor.getText().toString();
-                  return new String(java.nio.file.Files.readAllBytes(main.toPath()), "UTF-8");
+                  return Store.read(main);
               }
 
               /** Proyektda shu nom bilan aniqlangan rang qatori; yo'q bo'lsa null. */
@@ -4559,7 +5004,7 @@ jobs:
                   for (java.io.File f : files) {
                       try {
                           String s = m.editor != null && f.equals(m.current) ? m.editor.getText().toString()
-                                  : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+                                  : Store.read(f);
                           java.util.regex.Matcher x = def.matcher(s.replaceAll("(?<!\\\\)%.*", ""));
                           while (x.find()) {
                               String name = x.group(2).trim();
@@ -4616,7 +5061,7 @@ jobs:
                   try {
                       String s = mainText(), line = "\\definecolor{" + name + "}{HTML}{" + hex + "}\n";
                       if (m.editor != null && mainFile().equals(m.current)) Preamble.into(m.editor, line, 1);
-                      else java.nio.file.Files.write(mainFile().toPath(), Preamble.add(s, line, 1).getBytes("UTF-8"));
+                      else Store.save(mainFile(), Preamble.add(s, line, 1));
                       m.success(L.t("in_project"), name);
                   } catch (java.io.IOException e) { m.fail(e.toString()); }
               }
@@ -4804,7 +5249,7 @@ jobs:
                       public void afterTextChanged(android.text.Editable t) { state.run(); }
                   });
                   state.run();
-                  TextView use = pill(L.t("use_color"), Ui.t[3], 0xffffffff);
+                  TextView use = pill(L.t("use_color"), Ui.t[3], Ui.on());
                   use.setOnClickListener(x -> insert(expr));
                   if (!own) buttons.addView(save, new LinearLayout.LayoutParams(0, ui.dp(50), 1));
                   LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(0, ui.dp(50), 1);
@@ -4854,6 +5299,10 @@ jobs:
 
               private void refresh() {
                   kit.loadProject();
+                  list();
+              }
+
+              private void list() {
                   shown.clear();
                   marked.clear();
                   for (String[] p : Saved.list(m.prefs)) marked.add(p[1].toLowerCase());
@@ -4881,11 +5330,11 @@ jobs:
                   String[] names = {L.t("all"), "xcolor", "dvips", "SVG", "X11", L.t("saved_colors"), L.t("project_colors")};
                   for (int i = 0; i < names.length; i++) {
                       int n = i;
-                      TextView v = i == filter ? ui.bold(names[i], 14, 0xffffffff) : ui.text(names[i], 14, Ui.t[2]);
+                      TextView v = i == filter ? ui.bold(names[i], 14, Ui.on()) : ui.text(names[i], 14, Ui.t[2]);
                       v.setGravity(Gravity.CENTER);
                       v.setPadding(ui.dp(18), 0, ui.dp(18), 0);
                       v.setBackground(ui.press(i == filter ? Ui.t[3] : Ui.t[1], 19));
-                      v.setOnClickListener(x -> { filter = n; chips(); refresh(); });
+                      v.setOnClickListener(x -> { filter = n; chips(); list(); });
                       chips.addView(v, ui.margins(-2, ui.dp(38), 0, 0, 8, 0));
                   }
               }
@@ -4893,7 +5342,12 @@ jobs:
               /** Lavha oynasidan ochilganda: tanlangan rang va yopilish xabari. */
               void choose(java.util.function.Consumer<String> target, Runnable closed) {
                   kit.target = target;
-                  show().setOnDismissListener(d -> { Lavha.PROJECT.clear(); closed.run(); });
+                  show().setOnDismissListener(d -> { closed(); closed.run(); });
+              }
+
+              private void closed() {
+                  Lavha.PROJECT.clear();
+                  if (open == this) open = null;
               }
 
               Dialog show() {
@@ -4990,12 +5444,12 @@ jobs:
                   search.addTextChangedListener(new TextWatcher() {
                       public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
                       public void onTextChanged(CharSequence c, int a, int b, int d) { }
-                      public void afterTextChanged(Editable x) { query = x.toString(); refresh(); }
+                      public void afterTextChanged(Editable x) { query = x.toString(); list(); }
                   });
                   chips();
                   refresh();
                   self[0] = kit.full(root, Ui.t[0]);
-                  self[0].setOnDismissListener(d -> Lavha.PROJECT.clear());
+                  self[0].setOnDismissListener(d -> closed());
                   return self[0];
               }
 
@@ -5006,20 +5460,19 @@ jobs:
                   try {
                       m.startActivityForResult(i, PICK_IMAGE);
                   } catch (android.content.ActivityNotFoundException e) {
-                      m.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), PICK_IMAGE);
+                      try { m.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), PICK_IMAGE); }
+                      catch (android.content.ActivityNotFoundException x) { m.toast(L.t("no_app")); }
                   }
               }
 
               void image(Uri uri) {
-                  try {
-                      Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(m.getContentResolver(), uri),
-                              (d, info, src) -> {
-                                  d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                                  int side = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
-                                  if (side > 2048) d.setTargetSampleSize((side + 2047) / 2048);
-                              });
-                      new PickScreen(kit, b, this::refresh).show();
-                  } catch (Exception e) { m.fail(e.toString()); }
+                  Bitmap[] b = new Bitmap[1];
+                  m.work(() -> b[0] = ImageDecoder.decodeBitmap(ImageDecoder.createSource(m.getContentResolver(), uri),
+                          (d, info, src) -> {
+                              d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                              int side = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                              if (side > 2048) d.setTargetSampleSize((side + 2047) / 2048);
+                          }), () -> { if (open == this) new PickScreen(kit, b[0], this::refresh).show(); });
               }
 
               private void camera() {
@@ -5072,7 +5525,7 @@ jobs:
               }
 
               TextView glassButton(String s, int back) {
-                  TextView v = ui.bold(s, 15, 0xffffffff);
+                  TextView v = ui.bold(s, 15, back != 0 ? Ui.on() : 0xffffffff);
                   v.setGravity(Gravity.CENTER);
                   GradientDrawable g = glass(26);
                   if (back != 0) g.setColor(back);
@@ -5318,6 +5771,7 @@ jobs:
               private TextureView view;
               private CameraDevice camera;
               private Size size;
+              private Surface surface;
               private boolean closed, opening;
 
               CameraScreen(ColorKit kit, Runnable changed) {
@@ -5357,6 +5811,10 @@ jobs:
                   shot.setOnClickListener(x -> capture());
                   open(stage, shot);
                   dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  // boshqa ilovadan qaytganda tizim uzib qo'ygan kamera qayta ochiladi
+                  view.getViewTreeObserver().addOnWindowFocusChangeListener(on -> {
+                      if (on && camera == null && view.isAvailable()) start();
+                  });
                   dialog.setOnDismissListener(d -> {
                       closed = true;
                       handler.removeCallbacks(tick);
@@ -5432,7 +5890,8 @@ jobs:
                       if (texture == null) return;
                       texture.setDefaultBufferSize(size.getWidth(), size.getHeight());
                       transform(view.getWidth(), view.getHeight());
-                      Surface surface = new Surface(texture);
+                      if (surface != null) surface.release();
+                      surface = new Surface(texture);
                       CaptureRequest.Builder request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                       request.addTarget(surface);
                       request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
@@ -5472,6 +5931,8 @@ jobs:
               private void close() {
                   if (camera != null) camera.close();
                   camera = null;
+                  if (surface != null) surface.release();
+                  surface = null;
               }
 
               @Override public void onSurfaceTextureAvailable(SurfaceTexture s, int w, int h) { start(); }
@@ -6036,10 +6497,7 @@ jobs:
                   v.setImageBitmap(b);
                   v.setColorFilter(Ui.t[2]);
                   // kichik belgilar (nuqta, vergul) kattalashtirib yuborilmaydi
-                  float scale = ui.dp(1) * 0.42f;
-                  v.setScaleType(ImageView.ScaleType.MATRIX);
-                  v.addOnLayoutChangeListener((view, l, t, r, bottom, a, c, d, e) -> center(v, scale));
-                  center(v, scale);
+                  center(v, ui.dp(1) * 0.42f);
                   return v;
               }
 
@@ -6058,7 +6516,10 @@ jobs:
                       tile = ui.column();
                       tile.setGravity(Gravity.CENTER_HORIZONTAL);
                       tile.setPadding(ui.dp(6), ui.dp(10), ui.dp(6), ui.dp(8));
-                      tile.addView(new ImageView(m), -1, ui.dp(42));
+                      ImageView sign = new ImageView(m);
+                      sign.setScaleType(ImageView.ScaleType.MATRIX);
+                      sign.addOnLayoutChangeListener((view, l, t, r, bottom, a, c, d, e) -> center(sign, ui.dp(1) * 0.42f));
+                      tile.addView(sign, -1, ui.dp(42));
                       TextView name = ui.text("", 11.5f, Ui.t[3]);
                       name.setTypeface(android.graphics.Typeface.MONOSPACE);
                       name.setGravity(Gravity.CENTER);
@@ -6111,7 +6572,7 @@ jobs:
                   TextView info = ui.text(use, 12, Ui.t[7]);
                   words.addView(info);
                   footer.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-                  TextView put = ui.bold(L.t("insert_symbol"), 14, 0xffffffff);
+                  TextView put = ui.bold(L.t("insert_symbol"), 14, Ui.on());
                   put.setGravity(Gravity.CENTER);
                   put.setPadding(ui.dp(18), 0, ui.dp(18), 0);
                   put.setBackground(ui.press(Ui.t[3], 13));
@@ -6120,22 +6581,6 @@ jobs:
                   p.leftMargin = ui.dp(10);
                   footer.addView(put, p);
                   footer.setVisibility(View.VISIBLE);
-              }
-
-              /** Kursor formula ichidami: $...$, \[...\], \(...\) va tenglama muhitlari hisobga olinadi. */
-              private static boolean inMath(String before) {
-                  java.util.regex.Matcher x = java.util.regex.Pattern.compile(
-                          "\\\\\\\\|\\\\\\$|%[^\\n]*|\\$\\$|\\$|\\\\[\\[\\]()]|\\\\(begin|end)\\{(equation|align|gather|multline|eqnarray|math|displaymath)\\*?\\}")
-                          .matcher(before);
-                  boolean dollar = false;
-                  int depth = 0;
-                  while (x.find()) {
-                      String t = x.group();
-                      if (t.equals("$") || t.equals("$$")) dollar = !dollar;
-                      else if (t.equals("\\[") || t.equals("\\(") || t.startsWith("\\begin")) depth++;
-                      else if (t.equals("\\]") || t.equals("\\)") || t.startsWith("\\end")) depth = Math.max(0, depth - 1);
-                  }
-                  return dollar || depth > 0;
               }
 
               private void insert(SymbolNet.Symbol s) {
@@ -6148,7 +6593,7 @@ jobs:
                   String text = m.editor.getText().toString(), code = s.command;
                   boolean letter = b < text.length() && Character.isLetter(text.charAt(b));
                   // formula belgisi oddiy matnga qo'yilsa, $...$ ichiga olinadi
-                  if (s.mode == 2 && !inMath(text.substring(0, a))) code = "$" + code + "$";
+                  if (s.mode == 2 && !Tex.inMath(text.substring(0, a))) code = "$" + code + "$";
                   else if (code.matches(".*\\\\[A-Za-z]+") && letter) code += s.mode == 1 ? "{}" : " ";
                   dialog.dismiss();
                   if (m.drawer != null) m.drawer.open(false);
@@ -6167,7 +6612,7 @@ jobs:
           END_OF_FILE
           cat > app/src/main/java/uz/latex/IconScreen.java <<'END_OF_FILE'
           package uz.latex;
-          
+
           import android.app.Dialog;
           import android.content.*;
           import android.content.ClipboardManager;
@@ -6177,7 +6622,7 @@ jobs:
           import android.widget.*;
           import java.io.*;
           import java.util.*;
-          
+
           /** LaTeX paketlaridagi ikonlar: bo'limlar va qidiruv. */
           class IconScreen {
               private final MainActivity m;
@@ -6190,16 +6635,16 @@ jobs:
               private LinearLayout chips;
               private TextView count;
               private BaseAdapter adapter;
-          
+
               IconScreen(MainActivity m) { this.m = m; ui = m.ui; }
-          
+
               private Typeface font(String f) {
                   if (f.equals("system")) return Typeface.DEFAULT;
                   return fonts.computeIfAbsent(f, k -> Typeface.createFromAsset(m.getAssets(), "icons/" + k));
               }
-          
+
               private static String glyph(String[] p) { StringBuilder s = new StringBuilder(); for (String h : p[2].split("-")) s.appendCodePoint(Integer.parseInt(h, 16)); return s.toString(); }
-          
+
               /** Ikonni chizadi: shrift belgisi yoki rangli rasm (bclogo). */
               private void draw(TextView v, String[] p, int size) {
                   v.setCompoundDrawables(null, null, null, null);
@@ -6222,16 +6667,16 @@ jobs:
                   String q = query.trim().toLowerCase().replace(' ', '-');
                   for (String[] p : all)
                       if ((set == null || set.equals(p[0])) && (p[3].contains(q) || p.length > 6 && p[6].contains(q))) shown.add(p);
-                  count.setText(shown.size() + " ta");
+                  count.setText(shown.size() + " " + L.t("icon_count"));
                   adapter.notifyDataSetChanged();
               }
-          
+
               private void chips() {
                   chips.removeAllViews();
                   for (int i = -1; i < sets.size(); i++) {
                       String s = i < 0 ? null : sets.get(i);
                       boolean on = Objects.equals(s, set);
-                      TextView v = ui.text(s == null ? L.t("all") : s, 14, on ? -1 : Ui.t[2]);
+                      TextView v = ui.text(s == null ? L.t("all") : s, 14, on ? Ui.on() : Ui.t[2]);
                       v.setGravity(Gravity.CENTER);
                       v.setPadding(ui.dp(16), 0, ui.dp(16), 0);
                       v.setBackground(ui.press(on ? Ui.t[3] : Ui.t[1], 19));
@@ -6239,12 +6684,12 @@ jobs:
                       chips.addView(v, ui.margins(-2, ui.dp(38), 0, 0, 8, 0));
                   }
               }
-          
+
               private void choose(String[] p) {
                   LinearLayout box = ui.column();
                   box.setBackground(ui.round(Ui.t[1], 22));
                   box.setPadding(ui.dp(16), ui.dp(18), ui.dp(16), ui.dp(14));
-          
+
                   TextView big = ui.text("", 64, Ui.t[2]);
                   draw(big, p, 80);
                   big.setGravity(Gravity.CENTER);
@@ -6256,15 +6701,16 @@ jobs:
                   TextView pack = ui.text(p[5], 14, Ui.t[7]);
                   pack.setGravity(Gravity.CENTER);
                   box.addView(pack, ui.margins(-1, -2, 0, 4, 0, 14));
-          
+
                   LinearLayout wrap = ui.column();
                   wrap.setPadding(ui.dp(10), 0, ui.dp(10), ui.dp(12));
                   wrap.addView(box);
                   Dialog d = ui.window(wrap, Gravity.BOTTOM, -1);
-          
+
                   box.addView(action(R.drawable.ic_plus, L.t("insert_symbol"), () -> {
                       d.dismiss();
-                      int a = Math.max(0, m.editor.getSelectionStart()), b = Math.max(a, m.editor.getSelectionEnd());
+                      int x = Math.max(0, m.editor.getSelectionStart()), y = Math.max(0, m.editor.getSelectionEnd());
+                      int a = Math.min(x, y), b = Math.max(x, y);
                       dialog.dismiss();
                       m.drawer.open(false);
                       m.editor.requestFocus();
@@ -6280,7 +6726,7 @@ jobs:
                       m.success(L.t("copied"), p[4]);
                   }), -1, ui.dp(52));
               }
-          
+
               /** Mfizz va Unicode belgilar: shrift faylining o'zi loyihaga qo'yiladi. */
               private void mfizz(String[] p) {
                   String file = p[1].equals("mfizz.ttf") ? "font-mfizz.ttf" : p[1].equals("dejavu.ttf") ? "DejaVuSans.ttf" : null;
@@ -6305,7 +6751,7 @@ jobs:
                   r.setOnClickListener(x -> run.run());
                   return r;
               }
-          
+
               void show() {
                   try (BufferedReader r = new BufferedReader(new InputStreamReader(m.getAssets().open("icons/list.tsv"), "UTF-8"))) {
                       for (String line; (line = r.readLine()) != null; ) {
@@ -6314,7 +6760,7 @@ jobs:
                           if (!sets.contains(p[0])) sets.add(p[0]);
                       }
                   } catch (IOException e) { m.fail(e.toString()); return; }
-          
+
                   LinearLayout root = ui.column();
                   root.setBackgroundColor(Ui.t[0]);
                   LinearLayout bar = ui.row();
@@ -6326,7 +6772,7 @@ jobs:
                   count = ui.text("", 13, Ui.t[7]);
                   bar.addView(count);
                   root.addView(bar);
-          
+
                   EditText search = new EditText(m);
                   search.setHint(L.t("icon_search"));
                   search.setSingleLine();
@@ -6336,13 +6782,13 @@ jobs:
                   search.setBackground(ui.round(Ui.t[1], 14));
                   search.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
                   root.addView(search, ui.margins(-1, -2, 16, 0, 16, 0));
-          
+
                   chips = ui.row();
                   HorizontalScrollView hs = new HorizontalScrollView(m);
                   hs.setHorizontalScrollBarEnabled(false);
                   hs.addView(chips);
                   root.addView(hs, ui.margins(-1, -2, 16, 10, 0, 10));
-          
+
                   GridView grid = new GridView(m);
                   grid.setNumColumns(4);
                   grid.setHorizontalSpacing(ui.dp(8));
@@ -6388,9 +6834,952 @@ jobs:
               }
           }
           END_OF_FILE
+      - name: Tekshiruv, ulashish va launcher ikonka
+        run: |
+          mkdir -p app/src/main/res/mipmap-anydpi app/src/main/res/values-v31
+          cat > app/src/main/res/drawable/ic_diag.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M4,6l1.4,1.4L8,4.8M4,12.6l1.4,1.4L8,11.4M6,19v0.1M12,6.2H20M12,12.8H20M12,19H20" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_launcher_back.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <path android:pathData="M0,0H108V108H0Z"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="54" android:centerY="56" android:gradientRadius="58"><item android:offset="0" android:color="#FF3A1D86"/><item android:offset="0.55" android:color="#FF150B45"/><item android:offset="1" android:color="#FF04041E"/></gradient></aapt:attr></path>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_launcher_front.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <group android:scaleX="0.8" android:scaleY="0.8" android:translateX="12.56" android:translateY="13.10">
+          <path android:pathData="M73.62 73.79C74.62 68.81 70.64 65.19 63.88 64.71C72.32 63.3 74.77 58.99 75.26 56.53C76.23 51.7 72.31 47.5 63.24 47.5H39.32L38.87 49.76H44.88L38.58 81.24H32.57L32.12 83.5H57.74C67.09 83.5 72.61 78.83 73.62 73.79ZM67.79 56.47C67.06 60.15 64.09 63.93 57.46 63.93H49.01L51.85 49.76H62.11C67.94 49.76 68.32 53.85 67.79 56.47ZM65.93 73.69C65.27 76.99 62.5 81.24 55.98 81.24H45.55L48.67 65.66H59.95C66.58 65.66 66.41 71.33 65.93 73.69Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M28.17,45.50C39.93,47.21 63.22,41.40 72.80,34.38C73.41,36.80 72.92,38.98 71.71,40.32C62.36,46.25 42.96,51.09 31.92,50.24C30.23,49.63 28.77,47.93 28.17,45.50Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="28" android:startY="50" android:endX="74" android:endY="38" android:startColor="#FF6B34E0" android:endColor="#FFB98BFF"/></aapt:attr></path>
+          <path android:pathData="M28.17,45.50C26.47,38.71 27.45,30.22 30.12,26.47C35.70,21.98 55.11,17.15 62.14,18.48C66.26,20.55 71.11,27.58 72.80,34.38C63.22,41.40 39.93,47.21 28.17,45.50Z" android:strokeColor="#FFB98BFF" android:strokeWidth="1.1" android:strokeLineJoin="round"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="50" android:startY="18" android:endX="54" android:endY="44" android:startColor="#FF2B1B66" android:endColor="#FF0D0830"/></aapt:attr></path>
+          <path android:pathData="M29.49,44.20C27.85,35.96 37.49,35.75 39.91,43.81M33.09,44.17C32.51,41.01 35.23,40.34 36.19,43.39M40.51,43.74C38.86,35.50 48.16,33.92 50.58,41.98M43.93,43.02C43.35,39.87 46.07,39.19 47.04,42.25M51.16,41.83C49.52,33.59 58.47,30.64 60.89,38.69M54.42,40.42C53.84,37.27 56.55,36.59 57.52,39.65M61.45,38.47C59.81,30.22 68.42,25.90 70.84,33.95M64.54,36.37C63.96,33.22 66.67,32.54 67.64,35.59" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.35" android:strokeLineCap="round"/>
+          <path android:pathData="M47.39,27.52C45.13,26.32 44.96,24.08 46.20,22.77C47.91,23.35 48.82,25.40 47.39,27.52ZM47.39,27.52C47.83,25.00 49.91,24.15 51.54,24.92C51.52,26.73 49.85,28.22 47.39,27.52ZM47.39,27.52C49.92,27.17 51.37,28.88 51.14,30.67C49.41,31.20 47.48,30.08 47.39,27.52ZM47.39,27.52C48.51,29.82 47.33,31.72 45.55,32.06C44.51,30.59 44.98,28.40 47.39,27.52ZM47.39,27.52C45.54,29.30 43.37,28.76 42.50,27.18C43.58,25.73 45.81,25.51 47.39,27.52ZM36.42,31.49C35.00,30.76 34.91,29.39 35.70,28.58C36.77,28.93 37.33,30.18 36.42,31.49ZM36.42,31.49C37.15,30.07 38.52,29.98 39.33,30.77C38.98,31.84 37.73,32.40 36.42,31.49ZM36.42,31.49C37.84,32.22 37.93,33.59 37.15,34.40C36.07,34.05 35.51,32.80 36.42,31.49ZM36.42,31.49C35.69,32.91 34.33,33.00 33.51,32.22C33.86,31.14 35.11,30.58 36.42,31.49ZM58.93,25.88C57.51,25.15 57.42,23.78 58.21,22.97C59.28,23.32 59.84,24.57 58.93,25.88ZM58.93,25.88C59.66,24.46 61.03,24.37 61.84,25.15C61.49,26.23 60.24,26.79 58.93,25.88ZM58.93,25.88C60.35,26.61 60.45,27.98 59.66,28.79C58.58,28.44 58.02,27.19 58.93,25.88ZM58.93,25.88C58.20,27.30 56.84,27.39 56.02,26.60C56.37,25.53 57.62,24.97 58.93,25.88Z" android:fillColor="#FFFFFFFF"/>
+          </group>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_launcher_mono.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <group android:scaleX="0.8" android:scaleY="0.8" android:translateX="12.56" android:translateY="13.10">
+          <path android:pathData="M73.62 73.79C74.62 68.81 70.64 65.19 63.88 64.71C72.32 63.3 74.77 58.99 75.26 56.53C76.23 51.7 72.31 47.5 63.24 47.5H39.32L38.87 49.76H44.88L38.58 81.24H32.57L32.12 83.5H57.74C67.09 83.5 72.61 78.83 73.62 73.79ZM67.79 56.47C67.06 60.15 64.09 63.93 57.46 63.93H49.01L51.85 49.76H62.11C67.94 49.76 68.32 53.85 67.79 56.47ZM65.93 73.69C65.27 76.99 62.5 81.24 55.98 81.24H45.55L48.67 65.66H59.95C66.58 65.66 66.41 71.33 65.93 73.69Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M28.17,45.50C26.47,38.71 27.45,30.22 30.12,26.47C35.70,21.98 55.11,17.15 62.14,18.48C66.26,20.55 71.11,27.58 72.80,34.38C63.22,41.40 39.93,47.21 28.17,45.50ZM47.39,27.52C45.13,26.32 44.96,24.08 46.20,22.77C47.91,23.35 48.82,25.40 47.39,27.52ZM47.39,27.52C47.83,25.00 49.91,24.15 51.54,24.92C51.52,26.73 49.85,28.22 47.39,27.52ZM47.39,27.52C49.92,27.17 51.37,28.88 51.14,30.67C49.41,31.20 47.48,30.08 47.39,27.52ZM47.39,27.52C48.51,29.82 47.33,31.72 45.55,32.06C44.51,30.59 44.98,28.40 47.39,27.52ZM47.39,27.52C45.54,29.30 43.37,28.76 42.50,27.18C43.58,25.73 45.81,25.51 47.39,27.52ZM36.42,31.49C35.00,30.76 34.91,29.39 35.70,28.58C36.77,28.93 37.33,30.18 36.42,31.49ZM36.42,31.49C37.15,30.07 38.52,29.98 39.33,30.77C38.98,31.84 37.73,32.40 36.42,31.49ZM36.42,31.49C37.84,32.22 37.93,33.59 37.15,34.40C36.07,34.05 35.51,32.80 36.42,31.49ZM36.42,31.49C35.69,32.91 34.33,33.00 33.51,32.22C33.86,31.14 35.11,30.58 36.42,31.49ZM58.93,25.88C57.51,25.15 57.42,23.78 58.21,22.97C59.28,23.32 59.84,24.57 58.93,25.88ZM58.93,25.88C59.66,24.46 61.03,24.37 61.84,25.15C61.49,26.23 60.24,26.79 58.93,25.88ZM58.93,25.88C60.35,26.61 60.45,27.98 59.66,28.79C58.58,28.44 58.02,27.19 58.93,25.88ZM58.93,25.88C58.20,27.30 56.84,27.39 56.02,26.60C56.37,25.53 57.62,24.97 58.93,25.88Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF"/>
+          </group>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_share.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M12,15V3.5M8,7.5L12,3.5L16,7.5M8,10.5H6.5a1.5,1.5 0,0 0,-1.5 1.5v7a1.5,1.5 0,0 0,1.5 1.5h11a1.5,1.5 0,0 0,1.5 -1.5v-7a1.5,1.5 0,0 0,-1.5 -1.5H16" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'END_OF_FILE'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+          <background android:drawable="@drawable/ic_launcher_back"/>
+          <foreground android:drawable="@drawable/ic_launcher_front"/>
+          <monochrome android:drawable="@drawable/ic_launcher_mono"/>
+          </adaptive-icon>
+          END_OF_FILE
+          cat > app/src/main/res/values-v31/styles.xml <<'END_OF_FILE'
+          <resources>
+          <style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+          <item name="android:windowBackground">@color/navy</item>
+          <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_app</item>
+          </style>
+          </resources>
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Diagnose.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import java.io.File;
+          import java.util.*;
+          import java.util.regex.*;
+
+          /** Diagnostika: server logi va manba matni. Hech narsani to'xtatmaydi va o'zgartirmaydi. */
+          final class Diagnose {
+              static final class Issue {
+                  final boolean error;
+                  final String text, detail, file;   // file null: noma'lum
+                  final int line;                    // 0: noma'lum
+                  Issue(boolean error, String text, String detail, String file, int line) {
+                      this.error = error; this.text = text; this.detail = detail; this.file = file; this.line = line;
+                  }
+                  @Override public boolean equals(Object o) {
+                      return o instanceof Issue && ((Issue) o).text.equals(text) && ((Issue) o).line == line
+                              && Objects.equals(((Issue) o).file, file);
+                  }
+                  @Override public int hashCode() { return text.hashCode() * 31 + line; }
+              }
+
+              private static final int LIMIT = 40;
+              /** Oxirgi o'tishda ataylab chiqariladigan xato belgisi (PROBE ga qarang). */
+              private static final String MARK = "BITEXDIAG";
+              /** PDF chiqadigan hujjatdan ham log olish uchun: havolalar joylashgach, uchinchi o'tishda xato beradi. */
+              static final String PROBE = "\\AtBeginDocument{\\ifdefined\\bitexrun\\edef\\bitexnext{\\number\\numexpr\\bitexrun+1\\relax}"
+                      + "\\else\\def\\bitexnext{1}\\fi\\immediate\\write\\csname @auxout\\endcsname{\\string\\gdef\\string\\bitexrun{\\bitexnext}}}"
+                      + "\\AtEndDocument{\\ifnum\\bitexnext>2 \\errmessage{" + MARK + "}\\fi}";
+
+              private static final Pattern PLACE = Pattern.compile("^((?:\\./|/)?[^\\s:()][^:()]*\\.\\w+):(\\d+): *(.+)$");
+              private static final Pattern AT = Pattern.compile("^l\\.(\\d+) ?(.*)$");
+              private static final Pattern WARN = Pattern.compile("^(LaTeX|(?:Package|Class) \\S+) Warning: (.*)$");
+              private static final Pattern MISSING = Pattern.compile("^Missing character: There is no (.+?) in font ([^:;!/]+).*");
+              private static final Pattern INPUT = Pattern.compile("\\s*on input line (\\d+)\\.?");
+
+              /** Terminal 79 belgida bo'lgan qatorlarni ulaydi. */
+              private static List<String> join(String log) {
+                  List<String> out = new ArrayList<>();
+                  StringBuilder s = new StringBuilder();
+                  for (String l : log.split("\r?\n", -1)) {
+                      s.append(l);
+                      if (l.length() == 79 || l.length() < 79 && l.getBytes(java.nio.charset.StandardCharsets.UTF_8).length == 79) continue;
+                      out.add(s.toString());
+                      s.setLength(0);
+                  }
+                  if (s.length() > 0) out.add(s.toString());
+                  return out;
+              }
+
+              /** Serverdagi yo'lni proyekt fayliga aylantiradi; paket fayli bo'lsa null. */
+              private static String local(String path) {
+                  if (path.startsWith("/")) return null;
+                  String p = path.replaceFirst("^\\./", "");
+                  return p.startsWith("__main_document__") ? "main.tex" : p;
+              }
+
+              /** offset - ilova main.tex boshiga qo'shgan qatorlar. */
+              static List<Issue> log(String raw, int offset) {
+                  int last = Math.max(raw.lastIndexOf("This is XeTeX"), raw.lastIndexOf("This is pdfTeX"));
+                  List<String> l = join(last > 0 ? raw.substring(last) : raw);
+                  boolean settled = raw.contains(MARK), split = false;
+                  for (String s : l) if (s.matches(".*\\(\\./(?!__main_document__)[^\\s()]+\\.tex.*")) split = true;
+                  Set<Issue> errors = new LinkedHashSet<>(), warnings = new LinkedHashSet<>();
+                  for (int i = 0; i < l.size(); i++) {
+                      String s = l.get(i);
+                      Matcher p = PLACE.matcher(s);
+                      boolean placed = p.matches();
+                      if (placed || s.startsWith("! ")) {
+                          String text = placed ? p.group(3) : s.substring(2), detail = null, file = placed ? local(p.group(1)) : null;
+                          if (text.contains(MARK) || text.startsWith("==>") || text.startsWith("Emergency stop") && !errors.isEmpty()) continue;
+                          int line = placed && file != null ? Integer.parseInt(p.group(2)) : 0;
+                          for (int k = i + 1; k < Math.min(l.size(), i + 16); k++) {
+                              Matcher q = PLACE.matcher(l.get(k)), a = AT.matcher(l.get(k));
+                              boolean other = q.matches();
+                              if (other && !placed && q.group(3).startsWith("Emergency stop")) {
+                                  file = local(q.group(1));
+                                  line = file == null ? 0 : Integer.parseInt(q.group(2));
+                                  break;
+                              }
+                              if (other || l.get(k).startsWith("! ")) break;
+                              Matcher more = Pattern.compile("^\\(\\w+\\)\\s+(\\S.*)$").matcher(l.get(k));
+                              if (more.matches() && detail == null && text.length() < 200) text += " " + more.group(1).trim();
+                              if (a.matches()) {
+                                  detail = a.group(2).trim();
+                                  if (placed) break;
+                              }
+                          }
+                          if (placed && file == null) text += " (" + new File(p.group(1)).getName() + ")";
+                          if ("main.tex".equals(file)) {
+                              line = Math.max(0, line - offset);
+                              Matcher at = INPUT.matcher(text);   // matn ichidagi raqam ham foydalanuvchi faylidagidek bo'lsin
+                              if (at.find()) text = text.substring(0, at.start(1)) + Math.max(1, Integer.parseInt(at.group(1)) - offset) + text.substring(at.end(1));
+                          }
+                          errors.add(new Issue(true, text.trim(), detail == null || detail.isEmpty() ? null : detail, file, line));
+                          continue;
+                      }
+                      Matcher w = WARN.matcher(s), c = MISSING.matcher(s);
+                      if (w.matches()) {
+                          StringBuilder t = new StringBuilder(w.group(2));
+                          while (i + 1 < l.size() && l.get(i + 1).matches("^\\([\\w-]+\\) {2,}.*"))
+                              t.append(' ').append(l.get(++i).replaceFirst("^\\([\\w-]+\\)\\s*", "").trim());
+                          String text = t.toString();
+                          if (text.startsWith("Label(s) may") || text.startsWith("There were ") || text.contains("Rerun")) continue;
+                          if (!settled && text.matches("(Reference|Citation) .*undefined.*")) continue;
+                          Matcher at = INPUT.matcher(text);
+                          int line = at.find() ? Integer.parseInt(at.group(1)) - offset : 0;
+                          String kind = w.group(1).equals("LaTeX") ? "" : w.group(1).replaceFirst("^\\w+ ", "") + ": ";
+                          boolean known = !split && line > 0;
+                          warnings.add(new Issue(false, kind + INPUT.matcher(text).replaceAll("").trim(), null,
+                                  known ? "main.tex" : null, known ? line : 0));
+                      } else if (c.matches()) warnings.add(new Issue(false, L.t("d_glyph") + ": " + c.group(1), c.group(2).trim(), null, 0));
+                  }
+                  List<Issue> out = new ArrayList<>(errors);
+                  out.addAll(warnings);
+                  return out.size() > 2 * LIMIT ? new ArrayList<>(out.subList(0, 2 * LIMIT)) : out;
+              }
+
+              // ---------- manba matni ----------
+
+              private static final Pattern DEFINE = Pattern.compile("\\\\(?:(?:re)?newcommand|providecommand|(?:re)?newenvironment|[egx]?def|"
+                      + "(?:New|Renew|Provide|Declare)\\w+|newcolumntype|newtcolorbox|newtheorem|lst\\w+|tikzset|pgfplotsset)(?![A-Za-z])");
+              private static final Pattern INCLUDE = Pattern.compile("\\\\(?:input|include|subfile)\\s*\\{([^{}]+)\\}");
+
+              /** Yangi buyruq ta'riflari ichida chala qismlar qonuniy: ular tekshirilmaydi. */
+              private static String undefine(String m) {
+                  char[] c = m.toCharArray();
+                  Matcher x = DEFINE.matcher(m);
+                  int done = 0;
+                  while (x.find()) {
+                      if (x.start() < done) continue;
+                      int i = x.end(), end = i;
+                      while (i < m.length()) {
+                          char k = m.charAt(i);
+                          if (k == '{' || k == '[') {
+                              int e = Tex.group(m, i);
+                              if (e < 0) break;
+                              i = end = e;
+                          } else if (k == '\\' && i + 1 < m.length()) {
+                              if (end > x.end()) break;
+                              for (i++; i < m.length() && Character.isLetter(m.charAt(i)); ) i++;
+                          } else if (k == '#' || k == '*' || k == '=' || Character.isDigit(k) || k == ' ' || k == '\n') {
+                              if (k == '\n' && i + 1 < m.length() && m.charAt(i + 1) == '\n') break;
+                              i++;
+                          } else break;
+                      }
+                      Tex.blank(c, x.end(), end);
+                      done = end;
+                  }
+                  return new String(c);
+              }
+
+              private static final class Open {
+                  final String name;
+                  final int line;
+                  Open(String name, int line) { this.name = name; this.line = line; }
+              }
+
+              /** main.tex va u chaqirgan .tex fayllar. */
+              static List<Issue> source(File project, String main) {
+                  List<Issue> out = new ArrayList<>();
+                  walk(project, "main.tex", main, out, new HashSet<>());
+                  return out;
+              }
+
+              private static void walk(File project, String name, String text, List<Issue> out, Set<String> seen) {
+                  if (!seen.add(name) || seen.size() > 60) return;
+                  String m = Tex.mask(text);
+                  scan(name, undefine(m), out);
+                  Matcher x = INCLUDE.matcher(m);
+                  while (x.find()) {
+                      String n = x.group(1).trim();
+                      File f = new File(project, n + ".tex");
+                      if (f.isFile()) n += ".tex";
+                      else f = new File(project, n);
+                      if (!f.isFile() || !n.endsWith(".tex")) continue;
+                      try { walk(project, n, Store.read(f), out, seen); } catch (java.io.IOException e) { /* fayl o'qilmasa tekshirilmaydi */ }
+                  }
+              }
+
+              static void scan(String name, String m, List<Issue> out) {
+                  Deque<Open> braces = new ArrayDeque<>(), envs = new ArrayDeque<>();
+                  int line = 1, dollar = 0, from = 0, extra = 0, count = out.size();
+                  boolean body = m.contains("\\begin{document}");
+                  if (name.equals("main.tex") && m.contains("\\documentclass") && !body)
+                      out.add(new Issue(false, L.t("d_nobegin"), null, name, 0));
+                  for (int i = 0; i < m.length() && out.size() - count < LIMIT; i++) {
+                      char c = m.charAt(i);
+                      if (c == '\n') {
+                          line++;
+                          int k = i + 1;
+                          while (k < m.length() && (m.charAt(k) == ' ' || m.charAt(k) == '\t' || m.charAt(k) == '\r')) k++;
+                          // formula bo'sh qatordan o'ta olmaydi
+                          if (dollar > 0 && (k >= m.length() || m.charAt(k) == '\n')) {
+                              out.add(new Issue(false, L.t("d_dollar"), null, name, from));
+                              dollar = 0;
+                          }
+                      } else if (c == '{') braces.push(new Open("{", line));
+                      else if (c == '}') {
+                          if (!braces.isEmpty()) braces.pop();
+                          else if (extra++ < 3) out.add(new Issue(false, L.t("d_extra") + " }", null, name, line));
+                      } else if (c == '$') {
+                          boolean twice = i + 1 < m.length() && m.charAt(i + 1) == '$';
+                          if (twice && dollar != 1) {
+                              dollar = 2 - dollar;
+                              i++;
+                          } else if (dollar < 2) dollar = 1 - dollar;
+                          if (dollar > 0) from = line;
+                      } else if (c == '\\' && i + 1 < m.length()) {
+                          char k = m.charAt(++i);
+                          if (k == '[' || k == '(') envs.push(new Open("\\" + k, line));
+                          else if (k == ']' || k == ')') close(k == ']' ? "\\[" : "\\(", "\\" + k, line, name, envs, out);
+                          else if (k == '\n') line++;
+                          else if (m.startsWith("begin{", i) || m.startsWith("end{", i)) {
+                              int a = m.indexOf('{', i), b = m.indexOf('}', a);
+                              if (b < 0 || b - a > 60 || m.substring(a, b).contains("\n")) continue;
+                              String env = m.substring(a + 1, b);
+                              boolean opens = k == 'b';
+                              i = b;
+                              if (opens) envs.push(new Open(env, line));
+                              else {
+                                  if (dollar > 0 && env.equals("document")) break;
+                                  close(env, "\\end{" + env + "}", line, name, envs, out);
+                                  if (env.equals("document")) break;
+                              }
+                          }
+                      }
+                  }
+                  if (dollar > 0) out.add(new Issue(false, L.t("d_dollar"), null, name, from));
+                  int n = 0;
+                  for (Open o : envs) if (n++ < 5) open(o, name, out);
+                  n = 0;
+                  for (Open o : braces) if (n++ < 3) out.add(new Issue(false, L.t("d_open") + " {", null, name, o.line));
+              }
+
+              private static void open(Open o, String file, List<Issue> out) {
+                  out.add(new Issue(false, L.t("d_open") + " " + (o.name.startsWith("\\") ? o.name : "\\begin{" + o.name + "}"), null, file, o.line));
+              }
+
+              private static void close(String env, String shown, int line, String file, Deque<Open> envs, List<Issue> out) {
+                  boolean found = false;
+                  for (Open o : envs) found |= o.name.equals(env);
+                  if (!found) {
+                      out.add(new Issue(false, L.t("d_extra") + " " + shown, null, file, line));
+                      return;
+                  }
+                  while (!envs.peek().name.equals(env)) open(envs.pop(), file, out);
+                  envs.pop();
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Pages.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.graphics.*;
+          import android.graphics.pdf.PdfRenderer;
+          import java.io.*;
+          import java.util.*;
+
+          /** Ko'rsatiladigan sahifalar: o'lchami oldindan ma'lum, rasmi ko'ringanda (orqa fonda) yuklanadi. */
+          abstract class Pages implements Closeable {
+              int[] w, h;
+
+              int count() { return w.length; }
+
+              abstract Bitmap load(int i) throws IOException;
+
+              @Override public void close() { }
+
+              static Pages image(Bitmap b) {
+                  Pages p = new Pages() {
+                      Bitmap load(int i) { return b; }
+                  };
+                  p.w = new int[]{b.getWidth()};
+                  p.h = new int[]{b.getHeight()};
+                  return p;
+              }
+
+              static Pages files(List<File> files) {
+                  Pages p = new Pages() {
+                      Bitmap load(int i) throws IOException {
+                          Bitmap b = BitmapFactory.decodeFile(files.get(i).getPath());
+                          if (b == null) throw new IOException(files.get(i).getName());
+                          return b;
+                      }
+                  };
+                  p.w = new int[files.size()];
+                  p.h = new int[files.size()];
+                  for (int i = 0; i < files.size(); i++) {
+                      BitmapFactory.Options o = new BitmapFactory.Options();
+                      o.inJustDecodeBounds = true;
+                      BitmapFactory.decodeFile(files.get(i).getPath(), o);
+                      p.w[i] = Math.max(1, o.outWidth);
+                      p.h[i] = Math.max(1, o.outHeight);
+                  }
+                  return p;
+              }
+
+              /** Barcha sahifalar bir xil enda; juda baland sahifa qirqilmaydi, aniqligi pasayadi. */
+              static Pages pdf(File f, int width) throws IOException {
+                  PdfRenderer r = Render.open(f);
+                  Pages p = new Pages() {
+                      Bitmap load(int i) {
+                          try (PdfRenderer.Page page = r.openPage(i)) {
+                              float k = Math.min(1, (float) Math.sqrt(8_000_000.0 / ((double) w[i] * h[i])));
+                              k = Math.min(k, 8000f / h[i]);
+                              Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(w[i] * k)), Math.max(1, Math.round(h[i] * k)),
+                                      Bitmap.Config.ARGB_8888);
+                              b.eraseColor(Color.WHITE);
+                              Matrix m = new Matrix();
+                              m.setScale((float) b.getWidth() / page.getWidth(), (float) b.getHeight() / page.getHeight());
+                              page.render(b, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                              return b;
+                          }
+                      }
+                      @Override public void close() { r.close(); }
+                  };
+                  int n = r.getPageCount();
+                  p.w = new int[n];
+                  p.h = new int[n];
+                  for (int i = 0; i < n; i++)
+                      try (PdfRenderer.Page page = r.openPage(i)) {
+                          p.w[i] = width;
+                          p.h[i] = Math.max(1, Math.round((float) width * page.getHeight() / page.getWidth()));
+                      } catch (RuntimeException e) {
+                          r.close();
+                          throw e;
+                      }
+                  return p;
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Report.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.app.Dialog;
+          import android.graphics.Typeface;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.File;
+          import java.util.*;
+
+          /** Natija ekranidagi Diagnostika: soni bor tugma va ochiladigan ro'yxat. */
+          final class Report {
+              private static final int RED = 0xffff453a, ORANGE = 0xffff9f0a, GREEN = 0xff30d158;
+              private final MainActivity m;
+              private final Ui ui;
+              private final File project;
+              private final Tex.Doc doc;
+              private final String engine;
+              private final Server.Call call;
+              final Set<String> skipped = Collections.synchronizedSet(new LinkedHashSet<>());
+              private volatile List<Diagnose.Issue> source = new ArrayList<>();
+              /** null - server logi hali olinmagan. */
+              private List<Diagnose.Issue> server;
+              private String failed;
+              private boolean loading;
+              private TextView badge;
+              private LinearLayout body;
+              private Dialog dialog;
+
+              Report(MainActivity m, File project, Tex.Doc doc, String engine, Server.Call call) {
+                  this.m = m;
+                  ui = m.ui;
+                  this.project = project;
+                  this.doc = doc;
+                  this.engine = engine;
+                  this.call = call;
+              }
+
+              /** Manba tekshiruvi (orqa fonda). Xato bersa ham kompilyatsiyaga ta'sir qilmaydi. */
+              void check(String text) {
+                  List<Diagnose.Issue> found = new ArrayList<>();
+                  try {
+                      Server.placeholders(text, project, found);
+                      found.addAll(Diagnose.source(project, text));
+                  } catch (RuntimeException e) { android.util.Log.w("BiTeX", e); }
+                  source = found;
+              }
+
+              void log(String log) { server = Diagnose.log(log, doc.offset); }
+
+              int errors() {
+                  int n = 0;
+                  if (server != null) for (Diagnose.Issue i : server) if (i.error) n++;
+                  return n;
+              }
+
+              private int total() { return source.size() + skipped.size() + (server == null ? 0 : server.size()); }
+
+              View button() {
+                  FrameLayout f = new FrameLayout(m);
+                  View v = ui.tool(R.drawable.ic_diag, this::open);
+                  f.addView(v, ui.dp(60), ui.dp(52));
+                  ((FrameLayout.LayoutParams) v.getLayoutParams()).setMarginStart(ui.dp(8));
+                  v.getLayoutParams().width = ui.dp(52);
+                  badge = ui.bold("", 11, 0xffffffff);
+                  badge.setGravity(Gravity.CENTER);
+                  badge.setMinWidth(ui.dp(18));
+                  badge.setPadding(ui.dp(5), 0, ui.dp(5), 0);
+                  f.addView(badge, new FrameLayout.LayoutParams(-2, ui.dp(18), Gravity.TOP | Gravity.END));
+                  mark();
+                  return f;
+              }
+
+              private void mark() {
+                  if (badge == null) return;
+                  int n = total();
+                  badge.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
+                  badge.setText(n > 99 ? "99+" : String.valueOf(n));
+                  badge.setTextColor(errors() > 0 ? 0xffffffff : 0xff111111);
+                  badge.setBackground(ui.round(errors() > 0 ? RED : ORANGE, 9));
+              }
+
+              private void open() {
+                  LinearLayout panel = ui.column();
+                  panel.setBackground(ui.round(Ui.t[0], 22));
+                  panel.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(12));
+                  TextView h = ui.bold(L.t("diag"), 17, Ui.t[2]);
+                  h.setGravity(Gravity.CENTER);
+                  panel.addView(h);
+                  body = ui.column();
+                  ScrollView sv = new ScrollView(m);
+                  sv.addView(body);
+                  panel.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1));
+                  LinearLayout wrap = ui.column();
+                  wrap.setPadding(ui.dp(10), ui.dp(60), ui.dp(10), ui.dp(10));
+                  wrap.addView(panel);
+                  dialog = ui.window(wrap, Gravity.BOTTOM, -1);
+                  if (server == null && !loading) ask();
+                  refresh();
+              }
+
+              private void ask() {
+                  loading = true;
+                  failed = null;
+                  new Thread(() -> {
+                      List<Diagnose.Issue> got = null;
+                      String why = L.t("d_none");
+                      try {
+                          String log = Server.log(project, doc.text, engine, call);
+                          if (log != null) got = Diagnose.log(log, doc.offset);
+                      } catch (Exception | OutOfMemoryError e) { why = Server.reason(e); }
+                      List<Diagnose.Issue> found = got;
+                      String reason = why;
+                      m.runOnUiThread(() -> {
+                          loading = false;
+                          server = found;
+                          failed = found == null ? reason : null;
+                          if (call.off) return;
+                          mark();
+                          refresh();
+                      });
+                  }).start();
+              }
+
+              private void refresh() {
+                  if (dialog == null || !dialog.isShowing()) return;
+                  body.removeAllViews();
+                  fill(body, dialog);
+              }
+
+              private static int count(List<Diagnose.Issue> all, boolean error) {
+                  int n = 0;
+                  if (all != null) for (Diagnose.Issue i : all) if (i.error == error) n++;
+                  return n;
+              }
+
+              /** Kompilyator xabarlari va manba tekshiruvi alohida bo'limlarda. */
+              void fill(LinearLayout into, Dialog shown) {
+                  TextView sum = ui.text(L.t("d_errors") + ": " + errors() + "  ·  " + L.t("d_warnings") + ": "
+                          + (count(server, false) + source.size() + skipped.size()), 13, Ui.t[7]);
+                  sum.setGravity(Gravity.CENTER);
+                  sum.setPadding(0, ui.dp(4), 0, 0);
+                  into.addView(sum);
+                  into.addView(header(L.t("d_compiler")));
+                  LinearLayout c = card();
+                  if (server == null) {
+                      LinearLayout r = ui.row();
+                      r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+                      if (failed == null) {
+                          ProgressBar p = new ProgressBar(m);
+                          p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.t[3]));
+                          r.addView(p, ui.dp(20), ui.dp(20));
+                      } else r.addView(ui.image(R.drawable.ic_warn, Ui.t[7]), ui.dp(20), ui.dp(20));
+                      TextView t = ui.text(failed == null ? L.t("d_loading") : L.t("d_unknown") + "\n" + failed, 14, Ui.t[7]);
+                      t.setPadding(ui.dp(12), 0, 0, 0);
+                      r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                      c.addView(r);
+                  } else rows(c, server, shown);
+                  for (String s : skipped) row(c, new Diagnose.Issue(false, L.t("d_skipped") + ": " + s, null, null, 0), shown);
+                  into.addView(c);
+                  into.addView(header(L.t("d_source")));
+                  LinearLayout s = card();
+                  rows(s, source, shown);
+                  into.addView(s);
+              }
+
+              private LinearLayout card() {
+                  LinearLayout c = ui.column();
+                  c.setBackground(ui.round(Ui.t[1], 14));
+                  c.setClipToOutline(true);
+                  return c;
+              }
+
+              private TextView header(String s) {
+                  TextView v = ui.text(s.toUpperCase(), 12, Ui.t[7]);
+                  v.setPadding(ui.dp(14), ui.dp(14), 0, ui.dp(6));
+                  return v;
+              }
+
+              private void rows(LinearLayout into, List<Diagnose.Issue> all, Dialog shown) {
+                  for (Diagnose.Issue i : all) row(into, i, shown);
+                  if (!all.isEmpty()) return;
+                  LinearLayout r = ui.row();
+                  r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+                  r.addView(ui.image(R.drawable.ic_check, GREEN), ui.dp(20), ui.dp(20));
+                  TextView t = ui.text(L.t("d_clean"), 14, Ui.t[2]);
+                  t.setPadding(ui.dp(12), 0, 0, 0);
+                  r.addView(t);
+                  into.addView(r);
+              }
+
+              private void row(LinearLayout into, Diagnose.Issue i, Dialog shown) {
+                  if (into.getChildCount() > 0) into.addView(ui.line());
+                  int color = i.error ? RED : ORANGE;
+                  LinearLayout r = ui.row();
+                  r.setGravity(Gravity.TOP);
+                  r.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+                  ImageView mark = ui.image(i.error ? R.drawable.ic_close : R.drawable.ic_warn, color);
+                  mark.setContentDescription(L.t(i.error ? "d_errors" : "d_warnings"));
+                  mark.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+                  mark.setBackground(ui.round((color & 0xffffff) | 0x2e000000, 11));
+                  r.addView(mark, ui.dp(22), ui.dp(22));
+                  LinearLayout words = ui.column();
+                  words.setPadding(ui.dp(12), 0, 0, 0);
+                  words.addView(ui.text(i.text, 14, Ui.t[2]));
+                  if (i.detail != null) {
+                      TextView d = ui.text(i.detail, 12, Ui.t[7]);
+                      d.setTypeface(Typeface.MONOSPACE);
+                      d.setMaxLines(2);
+                      words.addView(d);
+                  }
+                  boolean go = i.file != null && i.line > 0 && new File(project, i.file).isFile();
+                  String place = (i.file == null ? "" : i.file) + (i.line > 0 ? (i.file == null ? "" : "  ·  ") + L.t("line") + " " + i.line : "");
+                  if (!place.isEmpty()) words.addView(ui.text(place, 12.5f, go ? Ui.t[3] : Ui.t[7]));
+                  r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+                  if (go) {
+                      r.setBackground(ui.press(0, 0));
+                      r.setOnClickListener(x -> {
+                          if (shown != null) shown.dismiss();
+                          m.jump(i.file, i.line);
+                      });
+                  }
+                  into.addView(r);
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Share.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.content.*;
+          import android.database.*;
+          import android.net.Uri;
+          import android.os.ParcelFileDescriptor;
+          import android.provider.OpenableColumns;
+          import java.io.*;
+          import java.util.List;
+
+          /** Tayyor PDF va PNG larni boshqa ilovaga faqat o'qish uchun beradi: kesh/out/<ish>/<fayl>. */
+          public class Share extends ContentProvider {
+              static final String DIR = "out";
+
+              static Uri uri(File f) {
+                  return new Uri.Builder().scheme("content").authority("uz.latex.share")
+                          .appendPath(f.getParentFile().getName()).appendPath(f.getName()).build();
+              }
+
+              private File file(Uri u) throws FileNotFoundException {
+                  List<String> p = u.getPathSegments();
+                  try {
+                      File root = new File(getContext().getCacheDir(), DIR).getCanonicalFile();
+                      File f = p.size() == 2 ? new File(new File(root, p.get(0)), p.get(1)).getCanonicalFile() : root;
+                      // faqat aynan out/<ish>/ ichidagi fayl, tashqariga chiqib bo'lmaydi
+                      if (f.isFile() && f.getParentFile() != null && root.equals(f.getParentFile().getParentFile())) return f;
+                  } catch (IOException e) { throw new FileNotFoundException(u.toString()); }
+                  throw new FileNotFoundException(u.toString());
+              }
+
+              @Override public boolean onCreate() { return true; }
+
+              @Override public String getType(Uri u) {
+                  return String.valueOf(u.getLastPathSegment()).endsWith(".png") ? "image/png" : "application/pdf";
+              }
+
+              @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
+                  if (!"r".equals(mode)) throw new SecurityException(mode);
+                  return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY);
+              }
+
+              @Override public Cursor query(Uri u, String[] want, String where, String[] args, String order) {
+                  String[] names = want != null ? want : new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
+                  MatrixCursor c = new MatrixCursor(names);
+                  try {
+                      File f = file(u);
+                      MatrixCursor.RowBuilder row = c.newRow();
+                      for (String n : names) row.add(n.equals(OpenableColumns.DISPLAY_NAME) ? f.getName()
+                              : n.equals(OpenableColumns.SIZE) ? (Object) f.length() : null);
+                  } catch (FileNotFoundException e) { return c; }
+                  return c;
+              }
+
+              @Override public Uri insert(Uri u, ContentValues v) { throw new UnsupportedOperationException(); }
+
+              @Override public int update(Uri u, ContentValues v, String s, String[] a) { throw new UnsupportedOperationException(); }
+
+              @Override public int delete(Uri u, String s, String[] a) { throw new UnsupportedOperationException(); }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Store.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import java.io.*;
+          import java.nio.*;
+          import java.nio.charset.*;
+          import java.nio.file.*;
+
+          /** Fayllarni xavfsiz o'qish va yozish: kodlash saqlanadi, yarim yozilgan fayl qolmaydi. */
+          final class Store {
+              private static final Charset UTF = StandardCharsets.UTF_8;
+
+              /** UTF-8 bo'lmasa kirill (windows-1251), u ham qaytmasa Latin-1. */
+              static Charset charset(byte[] b) {
+                  try {
+                      UTF.newDecoder().decode(ByteBuffer.wrap(b));
+                      return UTF;
+                  } catch (CharacterCodingException e) {
+                      Charset c = Charset.forName("windows-1251");
+                      return java.util.Arrays.equals(new String(b, c).getBytes(c), b) ? c : StandardCharsets.ISO_8859_1;
+                  }
+              }
+
+              static String read(File f) throws IOException {
+                  byte[] b = Files.readAllBytes(f.toPath());
+                  return new String(b, charset(b));
+              }
+
+              /** Faylning o'z kodlashida yozadi; sig'maydigan harf bo'lsa UTF-8 da. */
+              static void save(File f, String s) throws IOException {
+                  Charset c = f.exists() ? charset(Files.readAllBytes(f.toPath())) : UTF;
+                  write(f, s.getBytes(c.newEncoder().canEncode(s) ? c : UTF));
+              }
+
+              static void write(File f, byte[] data) throws IOException { copy(new ByteArrayInputStream(data), f); }
+
+              /** Avval yashirin vaqtinchalik faylga yozadi, keyin o'rniga qo'yadi. */
+              static void copy(InputStream in, File to) throws IOException {
+                  File tmp = File.createTempFile(".bitex", null, to.getParentFile());
+                  try {
+                      try (FileOutputStream o = new FileOutputStream(tmp)) {
+                          byte[] buf = new byte[1 << 16];
+                          for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                          o.getFD().sync();
+                      }
+                      Files.move(tmp.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                  } finally { tmp.delete(); }
+              }
+
+              static File free(File dir, String name) {
+                  File f = new File(dir, name);
+                  for (int i = 2; f.exists(); i++) f = new File(dir, name + "_" + i);
+                  return f;
+              }
+
+              /** Papkani boshqa xotiraga ko'chiradi: asli faqat to'liq nusxadan keyin o'chadi. */
+              static void move(File from, File to) throws IOException {
+                  copyTree(from, to);
+                  delete(from);
+              }
+
+              private static void copyTree(File from, File to) throws IOException {
+                  File[] list = from.listFiles();
+                  if (list == null) {
+                      try (InputStream in = new FileInputStream(from)) { copy(in, to); }
+                      to.setLastModified(from.lastModified());
+                      return;
+                  }
+                  Files.createDirectories(to.toPath());
+                  for (File f : list) copyTree(f, new File(to, f.getName()));
+              }
+
+              static boolean delete(File f) {
+                  File[] list = f.listFiles();
+                  if (list != null) for (File c : list) delete(c);
+                  return f.delete() || !f.exists();
+              }
+
+              /** Papkadagi eng yangi count ta yozuvdan boshqasini o'chiradi. */
+              static void trim(File dir, int count) {
+                  File[] list = dir.listFiles();
+                  if (list == null || list.length <= count) return;
+                  java.util.Arrays.sort(list, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                  for (int i = count; i < list.length; i++) delete(list[i]);
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Tex.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import java.util.*;
+          import java.util.regex.*;
+
+          /** LaTeX matnini tushunish uchun umumiy amallar. Androidga bog'liq emas. */
+          final class Tex {
+              private static final List<String> RAW = Arrays.asList("verbatim", "verbatim*", "Verbatim", "lstlisting", "minted",
+                      "comment", "filecontents", "filecontents*");
+              private static final Pattern PACK = Pattern.compile("\\\\usepackage\\s*(?:\\[[^\\]]*\\])?\\s*\\{([^{}]*)\\}");
+              private static final Pattern MATH = Pattern.compile("\\\\[\\\\$%]|\\$\\$|\\$|\\\\[\\[\\]()]|\\\\(begin|end)\\{"
+                      + "(equation|align|alignat|flalign|gather|multline|eqnarray|math|displaymath)\\*?\\}");
+
+              /** Izoh, verbatim va manzillar bo'sh joyga almashadi; uzunlik va qatorlar o'zgarmaydi. */
+              static String mask(String s) {
+                  char[] c = s.toCharArray();
+                  int n = c.length;
+                  for (int i = 0; i < n; ) {
+                      if (c[i] == '%') { while (i < n && c[i] != '\n') c[i++] = ' '; continue; }
+                      if (c[i] != '\\') { i++; continue; }
+                      if (s.startsWith("\\begin{", i)) {
+                          int e = s.indexOf('}', i);
+                          String name = e < 0 || e - i > 40 ? "" : s.substring(i + 7, e);
+                          if (RAW.contains(name)) {
+                              int to = s.indexOf("\\end{" + name + "}", e);
+                              blank(c, e + 1, to < 0 ? n : to);
+                              i = to < 0 ? n : to + 5;
+                          } else i += 6;
+                          continue;
+                      }
+                      int open = s.startsWith("\\url{", i) ? i + 4 : s.startsWith("\\href{", i) ? i + 5 : -1;
+                      if (open > 0) {
+                          int e = open + 1, depth = 1;
+                          for (; e < n && c[e] != '\n'; e++) if (c[e] == '{') depth++; else if (c[e] == '}' && --depth == 0) break;
+                          if (e < n && depth == 0) blank(c, open + 1, e);
+                          i = open;
+                          continue;
+                      }
+                      if (s.startsWith("\\verb", i) && i + 6 < n) {
+                          int q = c[i + 5] == '*' ? i + 6 : i + 5, e = q + 1;
+                          if (!Character.isLetter(c[q]) && !Character.isWhitespace(c[q])) {
+                              while (e < n && c[e] != c[q] && c[e] != '\n') e++;
+                              blank(c, q, Math.min(n, e + 1));
+                              i = Math.min(n, e + 1);
+                              continue;
+                          }
+                      }
+                      i += 2;
+                  }
+                  return new String(c);
+              }
+
+              static void blank(char[] c, int from, int to) {
+                  for (int i = from; i < to; i++) if (c[i] != '\n') c[i] = ' ';
+              }
+
+              /** m[i] dagi [..] yoki {..} guruhidan keyingi joy; yopilmagan bo'lsa -1. m - mask() natijasi. */
+              static int group(String m, int i) {
+                  boolean square = m.charAt(i) == '[';
+                  int depth = 0;
+                  for (; i < m.length(); i++) {
+                      char c = m.charAt(i);
+                      if (c == '\\') i++;
+                      else if (square && c == '{') {
+                          int e = group(m, i);
+                          if (e < 0) return -1;
+                          i = e - 1;
+                      } else if (c == (square ? '[' : '{')) depth++;
+                      else if (c == (square ? ']' : '}') && --depth == 0) return i + 1;
+                  }
+                  return -1;
+              }
+
+              /** Buyruqdan keyingi argumentlar oxiri: braces ta {..} va oradagi [..]. Chala bo'lsa -1. */
+              static int args(String m, int i, int braces) {
+                  if (i < m.length() && m.charAt(i) == '*') i++;
+                  while (braces > 0) {
+                      int lines = 0;
+                      for (; i < m.length() && Character.isWhitespace(m.charAt(i)); i++) if (m.charAt(i) == '\n') lines++;
+                      if (i >= m.length() || lines > 1) return -1;
+                      char c = m.charAt(i);
+                      if (c != '[' && c != '{') return -1;
+                      i = group(m, i);
+                      if (i < 0) return -1;
+                      if (c == '{') braces--;
+                  }
+                  return i;
+              }
+
+              /** Paket \\usepackage bilan ulanganmi (izohlar hisobga olinmaydi). */
+              static boolean uses(String s, String pack) {
+                  Matcher x = PACK.matcher(mask(s));
+                  while (x.find()) for (String p : x.group(1).split(",")) if (p.trim().equals(pack)) return true;
+                  return false;
+              }
+
+              /** Matn oxiri formula ichidami: $..$, \[..\], \(..\) va tenglama muhitlari. */
+              static boolean inMath(String before) {
+                  Matcher x = MATH.matcher(mask(before));
+                  int dollar = 0, depth = 0;
+                  while (x.find()) {
+                      String t = x.group();
+                      if (t.equals("$$")) dollar = dollar == 1 ? 1 : 2 - dollar;
+                      else if (t.equals("$")) dollar = dollar == 0 ? 1 : dollar == 1 ? 0 : 2;
+                      else if (t.equals("\\[") || t.equals("\\(") || t.startsWith("\\begin")) depth++;
+                      else if (t.equals("\\]") || t.equals("\\)") || t.startsWith("\\end")) depth = Math.max(0, depth - 1);
+                  }
+                  return dollar > 0 || depth > 0;
+              }
+
+              /** s[i] belgisi oldida toq sonli \\ bormi. */
+              static boolean escaped(CharSequence s, int i) {
+                  int n = 0;
+                  while (i - n > 0 && s.charAt(i - n - 1) == '\\') n++;
+                  return n % 2 == 1;
+              }
+
+              /** Yozilgan qavs yoki $ uchun yopuvchi belgi; kerak bo'lmasa null. */
+              static String closing(CharSequence s, int i) {
+                  String e = escaped(s, i) ? "\\" : "";
+                  switch (s.charAt(i)) {
+                      case '(': return e + ")";
+                      case '[': return e + "]";
+                      case '{': return e + "}";
+                      case '$': return e.isEmpty() ? "$" : null;
+                      default: return null;
+                  }
+              }
+
+              static int lines(CharSequence s, int to) {
+                  int n = 1;
+                  for (int i = 0; i < to; i++) if (s.charAt(i) == '\n') n++;
+                  return n;
+              }
+
+              /** Serverga boradigan matn va uning boshiga qo'shilgan qatorlar soni. */
+              static final class Doc {
+                  String text;
+                  int offset;
+                  boolean snippet;
+              }
+
+              /** Preambulasiz matnni to'liq hujjatga o'raydi. Foydalanuvchi fayli o'zgarmaydi. */
+              static Doc wrap(String src, boolean image, boolean pdftex) {
+                  Doc d = new Doc();
+                  String m = mask(src);
+                  int begin = m.indexOf("\\begin{document}");
+                  d.snippet = !m.contains("\\documentclass");
+                  d.text = src;
+                  if (!d.snippet) {
+                      // qator raqamlari siljimasligi uchun shu qatorning o'ziga qo'shiladi
+                      if (image && begin >= 0) d.text = src.substring(0, begin) + "\\begin{document}\\pagestyle{empty}" + src.substring(begin + 16);
+                      return d;
+                  }
+                  StringBuilder head = new StringBuilder("\\documentclass[12pt]{article}\n")
+                          .append(pdftex ? "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n" : "\\usepackage{fontspec}\n")
+                          .append("\\usepackage{amsmath,amssymb,graphicx}\n\\usepackage[")
+                          .append(image ? "paperwidth=14cm,paperheight=500cm,textwidth=12cm,top=1cm,bottom=1cm" : "a4paper,margin=2cm")
+                          .append("]{geometry}\n").append(image ? "\\pagestyle{empty}\n" : "");
+                  String body = src;
+                  if (begin < 0) {
+                      StringBuilder b = new StringBuilder();
+                      Matcher x = PACK.matcher(m);
+                      int at = 0;
+                      while (x.find()) {
+                          String p = x.group();
+                          head.append(p.replaceAll("\\s*\\n\\s*", " ")).append('\n');
+                          b.append(src, at, x.start()).append("\\relax ");
+                          for (int i = lines(p, p.length()); i > 1; i--) b.append("%\n");
+                          at = x.end();
+                      }
+                      body = b.append(src.substring(at)).toString();
+                      head.append("\\begin{document}\n");
+                  }
+                  d.offset = lines(head, head.length()) - 1;
+                  d.text = head + body + (m.contains("\\end{document}") ? "\n" : "\n\\end{document}\n");
+                  return d;
+              }
+          }
+          END_OF_FILE
+      - name: Hajm chegarasi
+        run: |
+          for f in .github/workflows/*.yml; do s=$(stat -c%s "$f"); echo "$f: $s bayt"; if [ "$s" -gt 524288 ]; then echo "::error::$f 512 KB dan katta"; exit 1; fi; done
       - name: APK yig'ish
-        run: gradle :app:assembleDebug
+        run: gradle :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: latex-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
