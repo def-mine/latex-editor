@@ -6181,20 +6181,57 @@ jobs:
               }
           
               private void choose(String[] p) {
-                  ui.sheet(p[4] + "  ·  " + p[5],
-                      new Ui.Item(R.drawable.ic_plus, Ui.t[3], L.t("insert_symbol"), false, () -> {
-                          int a = Math.max(0, m.editor.getSelectionStart()), b = Math.max(a, m.editor.getSelectionEnd());
-                          dialog.dismiss();
-                          m.drawer.open(false);
-                          m.editor.requestFocus();
-                          m.editor.insert(a, b, p[4], p[4].length());
-                          m.need(p[5]);
-                      }),
-                      new Ui.Item(R.drawable.ic_copy, Ui.t[3], L.t("tap_copy"), false, () -> {
-                          ((ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE))
-                                  .setPrimaryClip(ClipData.newPlainText("icon", p[4]));
-                          m.success(L.t("copied"), p[4]);
-                      }));
+                  LinearLayout box = ui.column();
+                  box.setBackground(ui.round(Ui.t[1], 22));
+                  box.setPadding(ui.dp(16), ui.dp(18), ui.dp(16), ui.dp(14));
+          
+                  TextView big = ui.text(glyph(p), 64, Ui.t[2]);
+                  big.setTypeface(font(p[1]));
+                  big.setGravity(Gravity.CENTER);
+                  box.addView(big, -1, ui.dp(96));
+                  TextView code = ui.text(p[4], 18, Ui.t[3]);
+                  code.setTypeface(Typeface.MONOSPACE);
+                  code.setGravity(Gravity.CENTER);
+                  box.addView(code, -1, -2);
+                  TextView pack = ui.text(p[5], 14, Ui.t[7]);
+                  pack.setGravity(Gravity.CENTER);
+                  box.addView(pack, ui.margins(-1, -2, 0, 4, 0, 14));
+          
+                  LinearLayout wrap = ui.column();
+                  wrap.setPadding(ui.dp(10), 0, ui.dp(10), ui.dp(12));
+                  wrap.addView(box);
+                  Dialog d = ui.window(wrap, Gravity.BOTTOM, -1);
+          
+                  box.addView(action(R.drawable.ic_plus, L.t("insert_symbol"), () -> {
+                      d.dismiss();
+                      int a = Math.max(0, m.editor.getSelectionStart()), b = Math.max(a, m.editor.getSelectionEnd());
+                      dialog.dismiss();
+                      m.drawer.open(false);
+                      m.editor.requestFocus();
+                      m.editor.insert(a, b, p[4], p[4].length());
+                      m.need(p[5]);
+                  }), -1, ui.dp(52));
+                  box.addView(action(R.drawable.ic_copy, L.t("tap_copy"), () -> {
+                      d.dismiss();
+                      ((ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE))
+                              .setPrimaryClip(ClipData.newPlainText("icon", p[4]));
+                      m.success(L.t("copied"), p[4]);
+                  }), -1, ui.dp(52));
+              }
+          
+              private View action(int icon, String label, Runnable run) {
+                  LinearLayout r = ui.row();
+                  r.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+                  r.setBackground(ui.press(0, 14));
+                  ImageView v = new ImageView(m);
+                  v.setImageResource(icon);
+                  v.setColorFilter(Ui.t[3]);
+                  r.addView(v, ui.dp(22), ui.dp(22));
+                  TextView t = ui.text(label, 16, Ui.t[2]);
+                  t.setPadding(ui.dp(14), 0, 0, 0);
+                  r.addView(t);
+                  r.setOnClickListener(x -> run.run());
+                  return r;
               }
           
               void show() {
