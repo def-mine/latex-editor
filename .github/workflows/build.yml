@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 36
-                  versionName '0.36'
+                  versionCode 37
+                  versionName '0.37'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -1904,6 +1904,7 @@ jobs:
           import java.io.*;
           import java.net.*;
           import java.nio.file.Files;
+          import java.util.List;
           import java.util.regex.*;
 
           /** latex.ytotech.com bilan ishlash. */
@@ -1914,7 +1915,7 @@ jobs:
 
               static void compile(File project, String tex, String engine, int offset, String lineWord, File out)
                       throws Exception {
-                  JSONArray res = new JSONArray().put(new JSONObject().put("main", true).put("content", prepare(tex)));
+                  JSONArray res = new JSONArray().put(new JSONObject().put("main", true).put("content", prepare(placeholders(tex, project))));
                   add(res, project, "", new long[]{0});
                   JSONObject body = new JSONObject().put("compiler", engine).put("resources", res);
                   HttpURLConnection c = (HttpURLConnection)
@@ -1939,7 +1940,7 @@ jobs:
           /** Bir xil matn va fayllar uchun tayyor PDF manzili. */
           static File cached(File cache, File project, String tex, String engine) throws Exception {
               java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
-              md.update(("v3" + engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
+              md.update(("v4" + engine + java.time.LocalDate.now() + tex).getBytes("UTF-8"));
               stamp(md, project, "");
               return new File(cache, "c_" + new java.math.BigInteger(1, md.digest()).toString(16) + ".pdf");
           }
@@ -1955,6 +1956,45 @@ jobs:
                   else md.update((path + f.length() + ":" + f.lastModified()).getBytes("UTF-8"));
               }
           }
+
+              /** Yo'q yoki buzuq rasm o'rniga nomi yozilgan to'rtburchak qo'yadi. Qatorlar soni o'zgarmaydi. */
+              static String placeholders(String tex, File project) {
+                  List<String> dirs = new java.util.ArrayList<>();
+                  dirs.add("");
+                  Matcher g = Pattern.compile("\\\\graphicspath\\s*\\{((?:\\s*\\{[^{}]*\\})+)\\s*\\}").matcher(tex);
+                  while (g.find()) {
+                      Matcher d = Pattern.compile("\\{([^{}]*)\\}").matcher(g.group(1));
+                      while (d.find()) dirs.add(d.group(1));
+                  }
+                  Matcher m = Pattern.compile("\\\\includegraphics\\*?\\s*(?:\\[[^\\]]*\\]\\s*)?\\{([^{}\\\\#]+)\\}").matcher(tex);
+                  StringBuffer b = new StringBuffer();
+                  while (m.find()) {
+                      String name = m.group(1).trim();
+                      if (name.startsWith("example-image") || hasImage(project, dirs, name)) continue;
+                      m.appendReplacement(b, Matcher.quoteReplacement("\\fbox{\\parbox[c][2cm][c]{4cm}{\\centering\\small\\ttfamily "
+                              + "Rasm topilmadi:\\newline\\detokenize{" + name + "}}}"));
+                  }
+                  m.appendTail(b);
+                  return b.toString();
+              }
+
+              static boolean hasImage(File project, List<String> dirs, String name) {
+                  for (String dir : dirs)
+                      for (String ext : new String[]{"", ".pdf", ".png", ".jpg", ".jpeg", ".eps"}) {
+                          File f = new File(project, dir + name + ext);
+                          if (!f.isFile()) continue;
+                          String n = f.getName().toLowerCase();
+                          byte[] h = new byte[4];
+                          try (InputStream in = new java.io.FileInputStream(f)) {
+                              if (in.read(h) < 4) continue;
+                          } catch (IOException e) { continue; }
+                          if (n.endsWith(".png")) { if (h[0] == (byte) 0x89 && h[1] == 'P') return true; }
+                          else if (n.endsWith(".jpg") || n.endsWith(".jpeg")) { if (h[0] == (byte) 0xFF && h[1] == (byte) 0xD8) return true; }
+                          else if (n.endsWith(".pdf")) { if (h[0] == '%' && h[1] == 'P') return true; }
+                          else return true;
+                      }
+                  return false;
+              }
 
               /** Shrift nomlarini fayl nomiga o'giradi, tg/ctg kabi funksiyalarni qo'shadi. Qatorlar soni o'zgarmaydi. */
               static String prepare(String tex) {
