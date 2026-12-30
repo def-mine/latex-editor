@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 15
-                  versionName '0.15'
+                  versionCode 16
+                  versionName '0.16'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -696,6 +696,7 @@ jobs:
                   a("color_count", "ta rang", "colors", "цветов");
                   a("all", "Hammasi", "All", "Все");
                   a("search_color", "Masalan: blue, Apricot, #FF8000", "e.g. blue, Apricot, #FF8000", "Например: blue, Apricot");
+                  a("all_colors", "Barcha ranglar", "All colors", "Все цвета");
                   a("no_camera", "Kamerani ochib bo‘lmadi", "Camera unavailable", "Камера недоступна");
                   a("add_color", "Saqlash", "Add color", "Сохранить");
                   a("color_saved", "Saqlandi", "Saved", "Сохранено");
@@ -4197,6 +4198,16 @@ jobs:
                   d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                   Consumer<String> done = c -> { set.accept(c); d.dismiss(); fill(); };
 
+                  LinearLayout more = ui.row();
+                  more.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+                  more.setBackground(ui.press(Ui.t[1], 14));
+                  more.addView(ui.image(R.drawable.ic_wheel, 0), ui.dp(26), ui.dp(26));
+                  TextView every = ui.bold(L.t("all_colors"), 15, Ui.t[2]);
+                  every.setPadding(ui.dp(12), 0, 0, 0);
+                  more.addView(every, new LinearLayout.LayoutParams(0, -2, 1));
+                  more.addView(ui.text("›", 22, Ui.t[7]));
+                  content.addView(more, ui.margins(-1, -2, 0, 0, 0, 10));
+
                   LinearLayout grid = card();
                   grid.setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8));
                   int cell = (m.getResources().getDisplayMetrics().widthPixels - ui.dp(56)) / BASE.length;
@@ -4258,7 +4269,8 @@ jobs:
                           r.setPadding(ui.dp(10), ui.dp(4), ui.dp(4), ui.dp(4));
                           r.setBackground(ui.press(0, 0));
                           r.addView(dot(Lavha.color(p[1]), p[1].equals(current), ui.dp(30)), ui.dp(30), ui.dp(30));
-                          TextView t = ui.text(p[0], 15, Ui.t[2]);
+                          TextView t = ui.text(p[0], 16, Ui.t[2]);
+                          t.setTypeface(m.getResources().getFont(R.font.lm));
                           t.setPadding(ui.dp(12), 0, 0, 0);
                           r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
                           ImageView del = ui.image(R.drawable.ic_close, Ui.t[7]);
@@ -4276,6 +4288,7 @@ jobs:
                       }
                   };
                   show[0].run();
+                  more.setOnClickListener(x -> new ColorScreen(m).choose(done, () -> show[0].run()));
                   save.setOnClickListener(x -> {
                       String c = resolve(code.getText().toString());
                       if (c == null) { m.toast(L.t("bad_color")); return; }
@@ -4314,6 +4327,7 @@ jobs:
                   r.setBackground(ui.press(0, 0));
                   r.addView(ui.text(name, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
                   TextView v = ui.text(value == null ? L.t("auto") : nameOf(value), 14, Ui.t[7]);
+                  v.setTypeface(m.getResources().getFont(R.font.lm));
                   v.setSingleLine();
                   v.setEllipsize(TextUtils.TruncateAt.END);
                   v.setMaxWidth(ui.dp(150));
@@ -5243,7 +5257,13 @@ jobs:
               /** Ochiq oynalar: rang matnga qo'shilganda hammasi yopiladi. */
               final List<Dialog> stack = new ArrayList<>();
 
+              /** null bo'lmasa, "Ishlatish" rangni matnga emas, shu yerga beradi. */
+              java.util.function.Consumer<String> target;
+
               ColorKit(MainActivity m) { this.m = m; ui = m.ui; }
+
+              /** LaTeX \rm shrifti: rang nomlari uchun. */
+              android.graphics.Typeface roman() { return m.getResources().getFont(R.font.lm); }
 
               static int onColor(int c) {
                   return Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114 > 150000 ? 0xff111111 : 0xffffffff;
@@ -5276,18 +5296,27 @@ jobs:
 
               /** Tanlangan matnni shu rangga bo'yaydi. */
               void insert(String expr) {
+                  if (target != null) {
+                      closeAll();
+                      target.accept(expr);
+                      return;
+                  }
                   if (m.editor == null) { m.toast(L.t("open_tex")); return; }
                   int x = m.editor.getSelectionStart(), y = m.editor.getSelectionEnd();
                   int a = Math.max(0, Math.min(x, y)), b = Math.max(a, Math.max(x, y));
                   String head = expr.startsWith("#") ? "\\textcolor[HTML]{" + expr.substring(1).toUpperCase() + "}{"
                           : "\\textcolor{" + expr + "}{";
                   String code = head + m.editor.getText().subSequence(a, b) + "}";
-                  for (int i = stack.size() - 1; i >= 0; i--) stack.get(i).dismiss();
-                  stack.clear();
+                  closeAll();
                   if (m.drawer != null) m.drawer.open(false);
                   m.editor.requestFocus();
                   m.editor.insert(a, b, code, a == b ? head.length() : code.length());
                   m.need("xcolor");
+              }
+
+              private void closeAll() {
+                  for (int i = stack.size() - 1; i >= 0; i--) stack.get(i).dismiss();
+                  stack.clear();
               }
 
               GradientDrawable swatch(int c, float radius) {
@@ -5350,7 +5379,8 @@ jobs:
                   FrameLayout top = new FrameLayout(m);
                   top.setBackground(swatch(c, 22));
                   LinearLayout names = ui.column();
-                  TextView big = ui.bold(title, 23, onColor(c));
+                  TextView big = ui.text(title, 25, onColor(c));
+                  big.setTypeface(roman());
                   big.setSingleLine();
                   big.setEllipsize(TextUtils.TruncateAt.END);
                   names.addView(big);
@@ -5471,6 +5501,7 @@ jobs:
               private final Ui ui;
               private final ColorKit kit;
               private final List<String[]> shown = new ArrayList<>();
+              private final Set<String> marked = new HashSet<>();
               private BaseAdapter adapter;
               private TextView count;
               private LinearLayout chips;
@@ -5485,6 +5516,8 @@ jobs:
 
               private void refresh() {
                   shown.clear();
+                  marked.clear();
+                  for (String[] p : Saved.list(m.prefs)) marked.add(p[1].toLowerCase());
                   String q = query.trim().toLowerCase();
                   if (filter == 5) {
                       for (String[] p : Saved.list(m.prefs))
@@ -5513,7 +5546,13 @@ jobs:
                   }
               }
 
-              void show() {
+              /** Lavha oynasidan ochilganda: tanlangan rang va yopilish xabari. */
+              void choose(java.util.function.Consumer<String> target, Runnable closed) {
+                  kit.target = target;
+                  show().setOnDismissListener(d -> closed.run());
+              }
+
+              Dialog show() {
                   open = this;
                   LinearLayout root = ui.column();
                   root.setBackgroundColor(Ui.t[0]);
@@ -5570,8 +5609,15 @@ jobs:
                           if (tile == null) {
                               tile = ui.column();
                               tile.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(6));
-                              tile.addView(new View(m), -1, ui.dp(62));
-                              TextView name = ui.text("", 11.5f, Ui.t[2]);
+                              FrameLayout paint = new FrameLayout(m);
+                              ImageView mark = ui.image(R.drawable.ic_bookmark_on, 0xffffffff);
+                              FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20),
+                                      Gravity.TOP | Gravity.END);
+                              mp.setMargins(0, ui.dp(5), ui.dp(5), 0);
+                              paint.addView(mark, mp);
+                              tile.addView(paint, -1, ui.dp(62));
+                              TextView name = ui.text("", 13, Ui.t[2]);
+                              name.setTypeface(kit.roman());
                               name.setGravity(Gravity.CENTER);
                               name.setSingleLine();
                               name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -5580,7 +5626,13 @@ jobs:
                           }
                           String[] p = shown.get(i);
                           tile.setBackground(ui.round(Ui.t[1], 18));
-                          tile.getChildAt(0).setBackground(kit.swatch(ColorKit.value(p[1]), 13));
+                          int c = ColorKit.value(p[1]);
+                          FrameLayout paint = (FrameLayout) tile.getChildAt(0);
+                          paint.setBackground(kit.swatch(c, 13));
+                          ImageView mark = (ImageView) paint.getChildAt(0);
+                          mark.setColorFilter(ColorKit.onColor(c));
+                          // "Saqlangan" bo'limida belgi ko'rsatilmaydi
+                          mark.setVisibility(filter != 5 && marked.contains(p[1].toLowerCase()) ? View.VISIBLE : View.GONE);
                           ((TextView) tile.getChildAt(1)).setText(p[0]);
                           return tile;
                       }
@@ -5597,13 +5649,18 @@ jobs:
                   chips();
                   refresh();
                   self[0] = kit.full(root, Ui.t[0]);
+                  return self[0];
               }
 
               private void gallery() {
-                  Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                  // telefonning o'z galereyasi
+                  Intent i = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
                   i.setType("image/*");
-                  m.startActivityForResult(i, PICK_IMAGE);
+                  try {
+                      m.startActivityForResult(i, PICK_IMAGE);
+                  } catch (android.content.ActivityNotFoundException e) {
+                      m.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), PICK_IMAGE);
+                  }
               }
 
               void image(Uri uri) {
@@ -5716,7 +5773,8 @@ jobs:
                   card.addView(swatch, ui.dp(56), ui.dp(56));
                   LinearLayout text = ui.column();
                   text.setPadding(ui.dp(14), 0, 0, 0);
-                  name = ui.bold("", 19, 0xffffffff);
+                  name = ui.text("", 21, 0xffffffff);
+                  name.setTypeface(kit.roman());
                   name.setSingleLine();
                   text.addView(name);
                   code = ui.text("", 14, 0xccffffff);
@@ -6073,6 +6131,12 @@ jobs:
                           c.drawLine(x, y - 33 * u, x, y - 19 * u, paint);
                           c.rotate(90, x, y);
                       }
+                      // rang aynan shu nuqtadan olinadi
+                      paint.setStyle(Paint.Style.FILL);
+                      paint.setColor(0xff000000);
+                      c.drawCircle(x, y, 5 * u, paint);
+                      paint.setColor(0xffffffff);
+                      c.drawCircle(x, y, 3.2f * u, paint);
                   }
               }
           }
