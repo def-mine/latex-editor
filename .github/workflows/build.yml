@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 28
-                  versionName '0.28'
+                  versionCode 29
+                  versionName '0.29'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -1349,14 +1349,10 @@ jobs:
                       boolean here = current.equals(main);
                       String s = here ? editor.getText().toString() : new String(Files.readAllBytes(main.toPath()), "UTF-8");
                       if (s.matches("(?s).*(^|\n)[^%\n]*\\\\usepackage(\\[[^\\]]*\\])?\\{[^}]*\\b" + pack + "\\b.*")) return;
-                      int at = Math.max(0, s.indexOf("\\begin{document}"));
                       String line = (pack.equals("tcolorbox") ? "\\usepackage[most]{" : "\\usepackage{") + pack + "}\n";
-                      if (here) {
-                          int cur = editor.getSelectionStart();
-                          editor.getText().insert(at, line);
-                          if (cur >= at) editor.setSelection(cur + line.length());
-                      } else Files.write(main.toPath(), (s.substring(0, at) + line + s.substring(at)).getBytes("UTF-8"));
-                  } catch (IOException e) { fail(e.toString()); }
+                  if (here) Preamble.into(editor, line, 0);
+                  else Files.write(main.toPath(), Preamble.add(s, line, 0).getBytes("UTF-8"));
+              } catch (IOException e) { fail(e.toString()); }
               }
 
               void fillTree() {
@@ -2884,6 +2880,72 @@ jobs:
               <path android:strokeColor="#FF000000" android:strokeWidth="1.7" android:strokeLineCap="round" android:pathData="M6,4h12a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3H6a3,3 0,0 1,-3 -3V7a3,3 0,0 1,3 -3zM7,9h6M7,13.5h10M7,16.5h7"/>
           </vector>
           END_OF_FILE
+          cat > app/src/main/java/uz/latex/Preamble.java <<'END_OF_FILE'
+          package uz.latex;
+
+          /** Preambula tartibi: usepackage, definecolor, tcolorbox; keyin ajratuvchi qator. */
+          final class Preamble {
+              static final String SEP = "%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%";
+
+              /** rank: 0 - paket, 1 - rang, 2 - lavha. */
+              static String add(String s, String block, int rank) {
+                  int doc = s.indexOf("\\begin{document}"), sep = s.indexOf(SEP);
+                  int limit = sep >= 0 ? sep : doc >= 0 ? doc : s.length();
+                  int at = end(s, limit, rank);
+                  String head = s.substring(0, at);
+                  if (at > 0 && !head.endsWith("\n")) head += "\n";
+                  String r = head + block + s.substring(at);
+                  if (sep >= 0) return r;
+                  int d = r.indexOf("\\begin{document}");
+                  int p = d >= 0 ? d : end(r, r.length(), 2);
+                  String before = r.substring(0, p).replaceAll("\\s+$", "");
+                  String after = r.substring(p).replaceFirst("^(\\s*\\n)+", "");
+                  return before + "\n\n" + SEP + "\n\n" + after;
+              }
+
+              /** Darajasi rank dan oshmaydigan oxirgi preambula buyrug'idan keyingi joy. */
+              private static int end(String s, int limit, int rank) {
+                  java.util.regex.Matcher x = java.util.regex.Pattern.compile("(?m)^[ \\t]*\\\\(documentclass|usepackage|"
+                          + "usetikzlibrary|tcbuselibrary|definecolor|providecolor|colorlet|newtcolorbox)\\b").matcher(s);
+                  int at = 0;
+                  while (x.find() && x.start() < limit) {
+                      String n = x.group(1);
+                      boolean box = n.equals("newtcolorbox");
+                      int k = box ? 2 : n.contains("color") && !n.startsWith("tcb") ? 1 : 0;
+                      if (k > rank) continue;
+                      int i = box ? close(s, x.end()) : x.end();
+                      int line = s.indexOf('\n', i);
+                      at = Math.max(at, line < 0 ? s.length() : line + 1);
+                  }
+                  return at;
+              }
+
+              /** \newtcolorbox{nom}[..]{sozlamalar}: ikkinchi {..} guruhining oxiri. */
+              private static int close(String s, int from) {
+                  int depth = 0, square = 0, groups = 0;
+                  for (int i = from; i < s.length(); i++) {
+                      char c = s.charAt(i);
+                      if (c == '\\') i++;
+                      else if (c == '[' && depth == 0) square++;
+                      else if (c == ']' && depth == 0) square--;
+                      else if (c == '{') depth++;
+                      else if (c == '}' && --depth == 0 && square == 0 && ++groups == 2) return i + 1;
+                  }
+                  return from;
+              }
+
+              /** Ochiq muharrirga qo'shadi: faqat o'zgargan qism almashadi, kursor joyida qoladi. */
+              static void into(android.widget.EditText e, String block, int rank) {
+                  String old = e.getText().toString(), now = add(old, block, rank);
+                  int a = 0, b = 0, max = Math.min(old.length(), now.length());
+                  while (a < max && old.charAt(a) == now.charAt(a)) a++;
+                  while (b < max - a && old.charAt(old.length() - 1 - b) == now.charAt(now.length() - 1 - b)) b++;
+                  int cur = e.getSelectionStart(), to = old.length() - b;
+                  e.getText().replace(a, to, now.substring(a, now.length() - b));
+                  if (cur >= to) e.setSelection(Math.min(e.length(), cur + now.length() - old.length()));
+              }
+          }
+          END_OF_FILE
           cat > app/src/main/java/uz/latex/Lavha.java <<'END_OF_FILE'
           package uz.latex;
 
@@ -3818,34 +3880,19 @@ jobs:
                   return null;
               }
 
-              private int preamble(String line) {
+              private void preamble(String block, int rank) {
                   try {
                       java.io.File main = new java.io.File(m.project, "main.tex");
                       String s = mainText();
-                      if (line.startsWith("\\tcbuselibrary") && s.contains(line.trim())) return 0;
-                      int at = s.indexOf("\\begin{document}");
-                      if (at < 0) {
-                      // hujjat boshi bo'lmasa: oxirgi usepackage qatoridan keyin
-                      java.util.regex.Matcher x = java.util.regex.Pattern.compile(
-                              "(?m)^[ \\t]*\\\\(documentclass|usepackage|usetikzlibrary|tcbuselibrary|definecolor)\\b.*(\\n|$)").matcher(s);
-                      at = 0;
-                      while (x.find()) at = x.end();
-                      if (at > 0 && s.charAt(at - 1) != '\n') line = "\n" + line;
-                  }
-                      if (main.equals(m.current)) {
-                          int cur = m.editor.getSelectionStart();
-                          m.editor.getText().insert(at, line);
-                          if (cur >= at) m.editor.setSelection(cur + line.length());
-                      } else java.nio.file.Files.write(main.toPath(),
-                              (s.substring(0, at) + line + s.substring(at)).getBytes("UTF-8"));
-                  return at + line.length();
+                      if (rank < 2 && s.contains(block.trim())) return;
+                      if (main.equals(m.current)) Preamble.into(m.editor, block, rank);
+                      else java.nio.file.Files.write(main.toPath(), Preamble.add(s, block, rank).getBytes("UTF-8"));
                   } catch (java.io.IOException e) { m.fail(e.toString()); }
-                  return 0;
               }
 
               private void packages(Lavha b) {
                   m.need("tcolorbox");
-                  if (b.style == Lavha.BEVEL) preamble("\\tcbuselibrary{vignette}\n");
+                  if (b.style == Lavha.BEVEL) preamble("\\tcbuselibrary{vignette}\n", 0);
               }
 
               private void insert(String code, int cursor) {
@@ -3860,10 +3907,12 @@ jobs:
                   if (error != null) { m.toast(L.t(error)); return false; }
                   String begin = "\\begin{" + n + "}" + (b.titled ? "[{" + Lavha.escape(b.head()) + "}]" : "") + "\n" + inner.trim();
                                     packages(b);
-                  int end = preamble(b.definition(n));
+                  for (String line : b.colorDefs().split("\n")) if (!line.isEmpty()) preamble(line + "\n", 1);
+                  preamble(b.definition(n).substring(b.colorDefs().length()), 2);
                   if (new java.io.File(m.project, "main.tex").equals(m.current)) {
-                      int doc = m.editor.getText().toString().indexOf("\\begin{document}");
-                      if (doc >= 0) end = doc + "\\begin{document}".length();
+                      String s = m.editor.getText().toString();
+                      int doc = s.indexOf("\\begin{document}"), sep = s.indexOf(Preamble.SEP);
+                      int end = doc >= 0 ? doc + "\\begin{document}".length() : sep + Preamble.SEP.length() + 2;
                       if (m.editor.getSelectionStart() < end) m.editor.setSelection(Math.min(end, m.editor.length()));
                   }
                   insert(begin + "\n\\end{" + n + "}\n", begin.length());
@@ -4515,21 +4564,8 @@ jobs:
                   m.need("xcolor");
                   try {
                       String s = mainText(), line = "\\definecolor{" + name + "}{HTML}{" + hex + "}\n";
-                      int at = s.indexOf("\\begin{document}");
-                      if (at < 0) {
-                          // preambulasiz fayl: oxirgi \\usepackage qatoridan keyin
-                          java.util.regex.Matcher x = java.util.regex.Pattern.compile(
-                                  "(?m)^[ \\t]*\\\\(usepackage|definecolor)\\b.*(\\n|$)").matcher(s);
-                          at = 0;
-                          while (x.find()) at = x.end();
-                          if (at > 0 && s.charAt(at - 1) != '\n') line = "\n" + line;
-                      }
-                      if (m.editor != null && mainFile().equals(m.current)) {
-                          int cursor = m.editor.getSelectionStart();
-                          m.editor.getText().insert(at, line);
-                          if (cursor >= at) m.editor.setSelection(cursor + line.length());
-                      } else java.nio.file.Files.write(mainFile().toPath(),
-                              (s.substring(0, at) + line + s.substring(at)).getBytes("UTF-8"));
+                      if (m.editor != null && mainFile().equals(m.current)) Preamble.into(m.editor, line, 1);
+                      else java.nio.file.Files.write(mainFile().toPath(), Preamble.add(s, line, 1).getBytes("UTF-8"));
                       m.success(L.t("in_project"), name);
                   } catch (java.io.IOException e) { m.fail(e.toString()); }
               }
