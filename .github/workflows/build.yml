@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 22
-                  versionName '0.22'
+                  versionCode 23
+                  versionName '0.23'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -670,10 +670,11 @@ jobs:
                   a("lines", "Chiziqlar", "Lines", "Линии");
                   a("grad", "Gradient", "Gradient", "Градиент");
                   a("lv_letters", "Nomda faqat lotin harflari bo‘lsin", "Use Latin letters only", "Только латинские буквы");
+                  a("lv_ok", "Saqlab qo‘yildi", "Saved", "Сохранено");
+                  a("lv_need", "Avval lavhaga nom bering", "Name the box first", "Сначала назовите блок");
                   a("lv_name", "Lavha nomi", "Box name", "Имя блока");
-                  a("lv_save", "Saqlash", "Save", "Сохранить");
+                  a("lv_save", "Saqlab qo‘yish", "Save", "Сохранить");
                   a("lv_project", "Proyektga qo‘shish", "Add to project", "Добавить в проект");
-                  a("lv_hint", "Preambulaga qo‘shiladi", "Goes to the preamble", "Добавится в преамбулу");
                   a("lv_saved", "Saqlangan lavhalar", "Saved boxes", "Сохранённые блоки");
                   a("lv_none", "Hozircha bo‘sh", "Nothing yet", "Пока пусто");
                   a("lv_taken", "Bu nom band", "Name is taken", "Имя занято");
@@ -689,7 +690,7 @@ jobs:
                   a("st5", "Lenta", "Ribbon", "Лента");
                   a("heading", "Sarlavha", "Title", "Заголовок");
                   a("show_title", "Sarlavhani ko‘rsatish", "Show title", "Показать заголовок");
-                  a("title_hint", "Sarlavha matni", "Title text", "Текст заголовка");
+                  a("title_hint", "Sarlavha", "Title", "Заголовок");
                   a("colors", "Ranglar", "Colors", "Цвета");
                   a("main_color", "Asosiy rang", "Main color", "Основной цвет");
                   a("back_color", "Fon rangi", "Background", "Фон");
@@ -2899,7 +2900,15 @@ jobs:
 
               static final int HEADER = 0, BAR = 1, PILL = 2, SHADOW = 3, BEVEL = 4, RIBBON = 5;
               /** rule: 0.1 pt birlikda; bar: pt. */
-              int rule = 8, bar = 4;
+              int rule = 8, bar = 40;
+              /** rule va bar tanlangan birlikning 0.1 ulushida. */
+              boolean ruleMm = false, barMm = false;
+
+              float rulePt() { return rule / 10f * (ruleMm ? 2.8453f : 1); }
+
+              float barPt() { return bar / 10f * (barMm ? 2.8453f : 1); }
+
+              String head() { return title.trim().isEmpty() ? "Sarlavha" : title; }
               boolean grad = false;
 
               /** 12 sm: ilovadagi PNG rejimi matn kengligi. */
@@ -2909,7 +2918,7 @@ jobs:
 
               int style = 0, align = 0, radius = 8;
               boolean round = true, titled = true, mm = false;
-              String title = "Sarlavha";
+              String title = "";
               /** xcolor ifodasi yoki #RRGGBB; null - avtomatik. */
               String accent = "blue!75!black", back = null, ink = null;
 
@@ -2962,8 +2971,7 @@ jobs:
               void preset(int n) {
                   style = n;
                   rule = new int[]{8, 0, 10, 0, 28, 6}[n];
-                  round = n != BEVEL;
-                  if (n == BEVEL) align = 1;
+                  ruleMm = false;
               }
 
               String backExpr() {
@@ -2993,7 +3001,7 @@ jobs:
 
               int shownInk() { return shade(inkExpr()); }
 
-              private float arc() { return !round ? 0 : mm ? radius * 2.8453f : radius; }
+              private float arc() { return !round || style == BEVEL ? 0 : mm ? radius * 2.8453f : radius; }
 
               private static String num(float f) {
                   return f == Math.round(f) ? String.valueOf(Math.round(f)) : String.valueOf(Math.round(f * 100) / 100f);
@@ -3002,7 +3010,7 @@ jobs:
               // ---------- LaTeX ----------
 
                   String options(String head) {
-                  float bw = rule / 10f, r = arc();
+                  float bw = rulePt(), r = arc();
                   StringBuilder o = new StringBuilder("enhanced,\n  boxsep=0pt, left=12pt, right=12pt, bottom=8pt, top=")
                           .append(titled && (style == PILL || style == RIBBON) ? "15pt" : titled && style == BAR ? "2pt" : "8pt");
                   if (rule == 0) o.append(",\n  frame hidden, boxrule=0pt");
@@ -3017,7 +3025,7 @@ jobs:
                               .append(frameExpr()).append("}}");
                   if (style == BAR && bar > 0)
                       o.append(",\n  overlay={\\begin{tcbclipframe}\\fill[").append(tex(accent))
-                              .append("] (frame.south west) rectangle ([xshift=").append(bar)
+                              .append("] (frame.south west) rectangle ([xshift=").append(num(barPt()))
                               .append("pt]frame.north west);\\end{tcbclipframe}}");
                   if (!titled) return o.toString();
                   String side = new String[]{"left", "center", "right"}[align];
@@ -3062,20 +3070,20 @@ jobs:
               }
 
               String latex(String text) {
-                  String o = options(escape(title));
+                  String o = options(escape(head()));
                   if (!text.trim().startsWith("\\") && !text.contains("\n\n")) o += ",\n  before upper={\\strut}, after upper={\\strut}";
                   return colorDefs() + "\\begin{tcolorbox}[" + o + "]\n" + text.trim() + "\n\\end{tcolorbox}\n";
               }
 
               /** Preambuladagi ta'rif: \\begin{nom}[Sarlavha]. */
               String definition(String name) {
-                  return colorDefs() + "\\newtcolorbox{" + name + "}" + (titled ? "[1][{" + escape(title) + "}]" : "")
+                  return colorDefs() + "\\newtcolorbox{" + name + "}" + (titled ? "[1][{" + escape(head()) + "}]" : "")
                           + "{" + options("#1") + "}\n";
               }
 
               String pack() {
                   return style + "," + align + "," + radius + "," + (round ? 1 : 0) + "," + (titled ? 1 : 0) + "," + (mm ? 1 : 0)
-                          + "," + rule + "," + bar + "," + (grad ? 1 : 0) + "\t" + accent + "\t" + (back == null ? "-" : back)
+                          + "," + rule + "," + bar + "," + (grad ? 1 : 0) + "," + (ruleMm ? 1 : 0) + "," + (barMm ? 1 : 0) + "\t" + accent + "\t" + (back == null ? "-" : back)
                           + "\t" + (ink == null ? "-" : ink) + "\t" + title.replaceAll("[\t\n]", " ");
               }
 
@@ -3089,7 +3097,9 @@ jobs:
                   b.titled = n[4].equals("1");
                   b.mm = n[5].equals("1");
                   b.rule = Integer.parseInt(n[6]);
-                  b.bar = Integer.parseInt(n[7]);
+                  b.bar = Integer.parseInt(n[7]) * (n.length > 9 ? 1 : 10);
+                  b.ruleMm = n.length > 9 && n[9].equals("1");
+                  b.barMm = n.length > 10 && n[10].equals("1");
                   b.grad = n[8].equals("1");
                   b.accent = p[1];
                   b.back = p[2].equals("-") ? null : p[2];
@@ -3108,12 +3118,12 @@ jobs:
 
               /** Lavhani (0, y) dan chizadi va balandligini qaytaradi. measure bo'lsa faqat o'lchaydi. */
               float draw(Pen p, float y, String text, boolean measure) {
-                  float bw = rule / 10f, r = arc(), inner = Math.max(0, r - bw);
+                  float bp = barPt(), bw = rulePt(), r = arc(), inner = Math.max(0, r - bw);
                   int acc = shade(tex(accent)), bg = shade(backExpr()), fg = shade(inkExpr());
                   boolean pill = titled && style == PILL, lenta = titled && style == RIBBON, attached = titled && !pill && !lenta;
                   boolean bare = style == BAR;
                   float tt = bare ? 7 : 5, bt = bare ? 0 : 5;
-                  java.util.List<String> lines = attached ? wrap(p, title, w - 2 * bw - 2 * PAD) : null;
+                  java.util.List<String> lines = attached ? wrap(p, head(), w - 2 * bw - 2 * PAD) : null;
                   float head = attached ? tt + lines.size() * LH + bt : 0;
                   float top = pill || lenta ? 15 : attached && bare ? 2 : 8;
                   float over = pill ? (LH + 6) / 2 : lenta ? 3 : 0;
@@ -3137,7 +3147,7 @@ jobs:
                       }
                   }
                   if (style == BAR && bar > 0) {
-                      if (r <= bar) p.rect(0, by, bar, h, new float[]{r, 0, 0, r}, acc, acc, false);
+                      if (r <= bp) p.rect(0, by, bp, h, new float[]{r, 0, 0, r}, acc, acc, false);
                       else clipBar(p, by, h, Math.min(r, h / 2), acc);
                   }
                   if (style == BEVEL && bw > 0) {
@@ -3149,7 +3159,7 @@ jobs:
                   }
                   p.text(text, bw + PAD, iy + top + ASC, 0xff000000, false);
                   if (pill || lenta) {
-                      float pw = p.width(title, true) + (lenta ? 28 : 20), ph = LH + 6;
+                      float pw = p.width(head(), true) + (lenta ? 28 : 20), ph = LH + 6;
                       float side = lenta ? 28 : 10;
                       float x = align == 0 ? bw + side : align == 1 ? (w - pw) / 2 : w - bw - side - pw;
                       if (pill) p.rect(x, y, pw, ph, corners(Math.min(Math.min(r, 10), ph / 2)), left, right, false);
@@ -3160,7 +3170,7 @@ jobs:
                           p.poly(mid, x - 6, by, x + pw + 6, by, x + pw + 3, by + 3, x + pw, y + ph + 2,
                                   x, y + ph + 2, x - 3, by + 3);
                       }
-                      p.text(title, x + (lenta ? 14 : 10), y + (lenta ? 5 : 3) + ASC, fg, true);
+                      p.text(head(), x + (lenta ? 14 : 10), y + (lenta ? 5 : 3) + ASC, fg, true);
                   }
                   return h + over;
               }
@@ -3183,7 +3193,7 @@ jobs:
                   for (float d = 0; d < h; d += step) {
                       float e = Math.min(d + step / 2, h - d - step / 2);
                       float x = e >= r ? 0 : r - (float) Math.sqrt(Math.max(0, r * r - (r - e) * (r - e)));
-                      if (x < bar) p.rect(x, y + d, bar - x, Math.min(step * 1.6f, h - d), corners(0), c, c, false);
+                      if (x < barPt()) p.rect(x, y + d, barPt() - x, Math.min(step * 1.6f, h - d), corners(0), c, c, false);
                   }
               }
           }
@@ -3287,6 +3297,7 @@ jobs:
           cat > app/src/main/java/uz/latex/LavhaDialog.java <<'END_OF_FILE'
           package uz.latex;
 
+          import java.util.function.IntConsumer;
           import android.app.Dialog;
           import android.text.*;
           import android.view.*;
@@ -3637,7 +3648,7 @@ jobs:
                   s.round = box.round;
                   s.radius = box.radius;
                   s.mm = box.mm;
-                  if (s.style == box.style) { s.rule = box.rule; s.bar = box.bar; s.grad = box.grad; }
+                  if (s.style == box.style) { s.rule = box.rule; s.bar = box.bar; s.ruleMm = box.ruleMm; s.barMm = box.barMm; s.grad = box.grad; }
               }
 
               private View alignment() {
@@ -3695,21 +3706,37 @@ jobs:
                   return r;
               }
 
-              private View step(String label, String value, boolean less, boolean more, Consumer<Integer> set) {
+              private View step(String label, int value, boolean mm, int max, int by, IntConsumer set, Consumer<Boolean> unit) {
                   LinearLayout r = ui.row();
                   r.setPadding(ui.dp(14), ui.dp(6), ui.dp(8), ui.dp(6));
                   r.addView(ui.text(label, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
-                  TextView v = ui.bold(value, 16, Ui.t[3]);
-                  v.setPadding(0, 0, ui.dp(10), 0);
+                  TextView v = ui.bold(value % 10 == 0 ? String.valueOf(value / 10) : String.valueOf(value / 10f), 16, Ui.t[3]);
+                  v.setPadding(0, 0, ui.dp(8), 0);
                   r.addView(v);
+                  LinearLayout u = ui.row();
+                  u.setBackground(ui.round(Ui.t[8], 9));
+                  u.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
+                  for (boolean to : new boolean[]{false, true}) {
+                      TextView t = ui.text(to ? "mm" : "pt", 13, mm == to ? Ui.t[3] : Ui.t[2]);
+                      t.setGravity(Gravity.CENTER);
+                      if (mm == to) t.setBackground(ui.round(Ui.t[1], 7));
+                      t.setOnClickListener(x -> {
+                          if (mm == to) return;
+                          set.accept(Math.round(to ? value / 2.8453f : value * 2.8453f));
+                          unit.accept(to);
+                          fill();
+                      });
+                      u.addView(t, ui.dp(34), ui.dp(30));
+                  }
+                  r.addView(u, ui.margins(-2, -2, 0, 0, 8, 0));
                   LinearLayout s = ui.row();
                   s.setBackground(ui.round(Ui.t[0], 10));
                   for (int i = 0; i < 2; i++) {
-                      int d = i == 0 ? -1 : 1;
-                      boolean ok = i == 0 ? less : more;
+                      boolean ok = i == 0 ? value > 0 : value < max;
+                      int next = Math.max(0, Math.min(max, value + (i == 0 ? -by : by)));
                       ImageView b = ui.image(i == 0 ? R.drawable.ic_minus : R.drawable.ic_plus, ok ? Ui.t[2] : Ui.t[7]);
                       b.setPadding(ui.dp(11), ui.dp(8), ui.dp(11), ui.dp(8));
-                      b.setOnClickListener(x -> { if (ok) { set.accept(d); fill(); } });
+                      b.setOnClickListener(x -> { if (ok) { set.accept(next); fill(); } });
                       s.addView(b, ui.dp(42), ui.dp(36));
                   }
                   r.addView(s);
@@ -3722,12 +3749,6 @@ jobs:
                   v.setBackground(ui.press(0, 0));
                   v.setMinHeight(ui.dp(44));
                   v.setOnClickListener(x -> run.run());
-                  return v;
-              }
-
-              private TextView hint() {
-                  TextView v = ui.text(L.t("lv_hint"), 12, Ui.t[7]);
-                  v.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), 0);
                   return v;
               }
 
@@ -3766,7 +3787,7 @@ jobs:
 
               /** Nom xatosi (L kaliti) yoki null. */
               private String check(String n, boolean saving) {
-                  if (n.isEmpty()) return "name_needed";
+                  if (n.isEmpty()) return "lv_need";
                   if (!n.matches("[A-Za-z]+")) return "lv_letters";
                   if (java.util.Arrays.asList(("document abstract center flushleft flushright itemize enumerate description "
                           + "figure table tabular equation align gather matrix pmatrix cases array minipage quote quotation "
@@ -3814,7 +3835,7 @@ jobs:
               private boolean toProject(Lavha b, String n) {
                   String error = check(n, false);
                   if (error != null) { m.toast(L.t(error)); return false; }
-                  String begin = "\\begin{" + n + "}" + (b.titled ? "[{" + Lavha.escape(b.title) + "}]" : "") + "\n" + inner.trim();
+                  String begin = "\\begin{" + n + "}" + (b.titled ? "[{" + Lavha.escape(b.head()) + "}]" : "") + "\n" + inner.trim();
                   insert(begin + "\n\\end{" + n + "}\n", begin.length());
                   packages(b);
                   preamble(b.definition(n));
@@ -3892,7 +3913,6 @@ jobs:
                   del.setTextColor(0xffff453a);
                   k.addView(del);
                   c.addView(k);
-                  c.addView(hint());
               }
 
           private void fill() {
@@ -3928,7 +3948,8 @@ jobs:
                   }
                   options.addView(colors);
 
-                  options.addView(header(L.t("corners")));
+                  if (box.style != Lavha.BEVEL) {
+              options.addView(header(L.t("corners")));
                   LinearLayout corners = card();
                   corners.addView(toggle(L.t("round"), box.round, () -> box.round = !box.round));
                   if (box.round) {
@@ -3936,14 +3957,16 @@ jobs:
                       corners.addView(radius());
                   }
                       options.addView(corners);
+              }
 
               options.addView(header(L.t("lines")));
               LinearLayout lines = card();
-              lines.addView(step(L.t("rule_w"), box.rule / 10f + " pt", box.rule > 0, box.rule < 40,
-                      v -> box.rule = Math.max(0, Math.min(40, box.rule + 2 * v))));
+              lines.addView(step(L.t("rule_w"), box.rule, box.ruleMm, box.ruleMm ? 15 : 40, box.ruleMm ? 1 : 2,
+                      v -> box.rule = v, u -> box.ruleMm = u));
               if (box.style == Lavha.BAR) {
                   lines.addView(ui.line());
-                  lines.addView(step(L.t("bar_w"), box.bar + " pt", box.bar > 0, box.bar < 16, v -> box.bar += v));
+                  lines.addView(step(L.t("bar_w"), box.bar, box.barMm, box.barMm ? 60 : 160, box.barMm ? 5 : 10,
+                          v -> box.bar = v, u -> box.barMm = u));
               }
               options.addView(lines);
 
@@ -3958,14 +3981,13 @@ jobs:
                   List<String[]> all = boxes();
                   all.add(0, new String[]{n, box.pack()});
                   keep(all);
-                  m.success(L.t("lv_save"), n);
+                  m.success(L.t("lv_ok"), n);
               }));
               save.addView(ui.line());
               save.addView(action(L.t("lv_project"), () -> {
                   if (toProject(box, name.getText().toString())) window.dismiss();
               }));
               options.addView(save);
-              options.addView(hint());
                   preview.refresh();
               }
 
@@ -4355,6 +4377,7 @@ jobs:
 
               /** Nom maydoni: bo'sh joy va maxsus belgilar kiritilmaydi. */
               static void nameInput(EditText e) {
+                  android.graphics.Typeface face = e.getTypeface();
                   e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                           | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                           | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -4362,6 +4385,7 @@ jobs:
                       String in = src.subSequence(from, to).toString(), ok = in.replaceAll("[^A-Za-z0-9]", "");
                       return ok.equals(in) ? null : ok;
                   }, new android.text.InputFilter.LengthFilter(32)});
+                  e.setTypeface(face);
               }
 
               private java.io.File mainFile() { return new java.io.File(m.project, "main.tex"); }
