@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 31
-                  versionName '0.31'
+                  versionCode 32
+                  versionName '0.32'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -707,6 +707,8 @@ jobs:
                   a("color_name", "Rang nomi", "Color name", "Название цвета");
                   a("save_color", "Rangni saqlash", "Save color", "Сохранить цвет");
                   a("saved_colors", "Saqlangan", "Saved", "Сохранённые");
+              a("icons", "Ikonlar", "Icons", "Значки");
+              a("icon_search", "Nomi: github, user, home", "Name: github, user, home", "Имя: github, user, home");
               a("symbols", "Belgilar", "Symbols", "Символы");
               a("search_symbol", "Nomi: alpha, arrow, leq", "Name: alpha, arrow, leq", "Имя: alpha, arrow, leq");
               a("draw_here", "Belgini shu yerga chizing", "Draw a symbol here", "Нарисуйте символ здесь");
@@ -1241,10 +1243,11 @@ jobs:
                   panel.addView(head);
                   dropTarget(head, project);
                   LinearLayout tools = ui.row();
-                  tools.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(10));
+                  tools.setPadding(ui.dp(6), 0, ui.dp(6), ui.dp(10));
                   tools.addView(ui.icon(R.drawable.ic_file_add, Ui.t[3], Ui.t[0], () -> make(false)));
                   tools.addView(ui.icon(R.drawable.ic_folder_add, Ui.t[3], Ui.t[0], () -> make(true)));
                   tools.addView(ui.icon(R.drawable.ic_upload, Ui.t[3], Ui.t[0], this::pick));
+              tools.addView(ui.icon(R.drawable.ic_icons, Ui.t[3], Ui.t[0], () -> new IconScreen(this).show()));
               tools.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
               tools.addView(ui.icon(R.drawable.ic_symbols, Ui.t[3], Ui.t[0], () -> new SymbolScreen(this).show()));
               tools.addView(ui.icon(R.drawable.ic_wheel, 0, Ui.t[0], () -> new ColorScreen(this).show()));
@@ -2712,9 +2715,9 @@ jobs:
                   sw.setPadding(ui.dp(14), ui.dp(10), ui.dp(12), ui.dp(10));
                   sw.addView(ui.text(L.t("bold_head"), 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
                   FrameLayout track = new FrameLayout(m);
-                  track.setBackground(ui.round(bold ? Ui.t[3] : Ui.t[8], 16));
+                  track.setBackground(ui.round(bold ? 0xff34c759 : Ui.t[8], 16));
                   View knob = new View(m);
-                  knob.setBackground(ui.round(-1, 14));
+                  knob.setBackground(ui.round(-1, 14)); knob.setElevation(ui.dp(2));
                   FrameLayout.LayoutParams k = new FrameLayout.LayoutParams(ui.dp(27), ui.dp(27),
                           (bold ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
                   k.setMargins(ui.dp(2), 0, ui.dp(2), 0);
@@ -6119,3 +6122,166 @@ jobs:
         with:
           name: latex-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Ikonlar
+        run: |
+          cat > app/src/main/res/drawable/ic_icons.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M7,3.5a3.5,3.5 0,1 0,0.01 0zM14,4h6v6h-6zM7,13.5L11,20H3ZM17,13l1.2,2.8L21,17l-2.8,1.2L17,21l-1.2,-2.8L13,17l2.8,-1.2Z" android:strokeColor="#FF000000" android:strokeWidth="1.6" android:strokeLineJoin="round"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/IconScreen.java <<'END_OF_FILE'
+          package uz.latex;
+          
+          import android.app.Dialog;
+          import android.content.*;
+          import android.graphics.*;
+          import android.text.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.*;
+          import java.util.*;
+          
+          /** LaTeX paketlaridagi ikonlar: bo'limlar va qidiruv. */
+          class IconScreen {
+              private final MainActivity m;
+              private final Ui ui;
+              private final List<String[]> all = new ArrayList<>(), shown = new ArrayList<>();
+              private final Map<String, Typeface> fonts = new HashMap<>();
+              private final List<String> sets = new ArrayList<>();
+              private String set, query = "";
+              private Dialog dialog;
+              private LinearLayout chips;
+              private TextView count;
+              private BaseAdapter adapter;
+          
+              IconScreen(MainActivity m) { this.m = m; ui = m.ui; }
+          
+              private Typeface font(String f) {
+                  return fonts.computeIfAbsent(f, k -> Typeface.createFromAsset(m.getAssets(), "icons/" + k));
+              }
+          
+              private static String glyph(String[] p) { return new String(Character.toChars(Integer.parseInt(p[2], 16))); }
+          
+              private void filter() {
+                  shown.clear();
+                  String q = query.trim().toLowerCase().replace(' ', '-');
+                  for (String[] p : all)
+                      if ((set == null || set.equals(p[0])) && p[3].contains(q)) shown.add(p);
+                  count.setText(shown.size() + " ta");
+                  adapter.notifyDataSetChanged();
+              }
+          
+              private void chips() {
+                  chips.removeAllViews();
+                  for (int i = -1; i < sets.size(); i++) {
+                      String s = i < 0 ? null : sets.get(i);
+                      boolean on = Objects.equals(s, set);
+                      TextView v = ui.text(s == null ? L.t("all") : s, 14, on ? -1 : Ui.t[2]);
+                      v.setGravity(Gravity.CENTER);
+                      v.setPadding(ui.dp(16), 0, ui.dp(16), 0);
+                      v.setBackground(ui.press(on ? Ui.t[3] : Ui.t[1], 19));
+                      v.setOnClickListener(x -> { set = s; chips(); filter(); });
+                      chips.addView(v, ui.margins(-2, ui.dp(38), 0, 0, 8, 0));
+                  }
+              }
+          
+              private void choose(String[] p) {
+                  ui.sheet(p[4] + "  ·  " + p[5],
+                      new Ui.Item(R.drawable.ic_plus, Ui.t[3], L.t("insert_symbol"), false, () -> {
+                          int a = Math.max(0, m.editor.getSelectionStart()), b = Math.max(a, m.editor.getSelectionEnd());
+                          dialog.dismiss();
+                          m.drawer.open(false);
+                          m.editor.requestFocus();
+                          m.editor.insert(a, b, p[4], p[4].length());
+                          m.need(p[5]);
+                      }),
+                      new Ui.Item(R.drawable.ic_copy, Ui.t[3], L.t("tap_copy"), false, () -> {
+                          ((ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE))
+                                  .setPrimaryClip(ClipData.newPlainText("icon", p[4]));
+                          m.success(L.t("copied"), p[4]);
+                      }));
+              }
+          
+              void show() {
+                  try (BufferedReader r = new BufferedReader(new InputStreamReader(m.getAssets().open("icons/list.tsv"), "UTF-8"))) {
+                      for (String line; (line = r.readLine()) != null; ) {
+                          String[] p = line.split("\t");
+                          all.add(p);
+                          if (!sets.contains(p[0])) sets.add(p[0]);
+                      }
+                  } catch (IOException e) { m.fail(e.toString()); return; }
+          
+                  LinearLayout root = ui.column();
+                  root.setBackgroundColor(Ui.t[0]);
+                  LinearLayout bar = ui.row();
+                  bar.setPadding(ui.dp(10), ui.dp(10), ui.dp(16), ui.dp(10));
+                  bar.addView(ui.icon(R.drawable.ic_back, Ui.t[2], Ui.t[1], () -> dialog.dismiss()));
+                  TextView title = ui.bold(L.t("icons"), 22, Ui.t[2]);
+                  title.setPadding(ui.dp(10), 0, 0, 0);
+                  bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+                  count = ui.text("", 13, Ui.t[7]);
+                  bar.addView(count);
+                  root.addView(bar);
+          
+                  EditText search = new EditText(m);
+                  search.setHint(L.t("icon_search"));
+                  search.setSingleLine();
+                  search.setTextSize(15);
+                  search.setTextColor(Ui.t[2]);
+                  search.setHintTextColor(Ui.t[7]);
+                  search.setBackground(ui.round(Ui.t[1], 14));
+                  search.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
+                  root.addView(search, ui.margins(-1, -2, 16, 0, 16, 0));
+          
+                  chips = ui.row();
+                  HorizontalScrollView hs = new HorizontalScrollView(m);
+                  hs.setHorizontalScrollBarEnabled(false);
+                  hs.addView(chips);
+                  root.addView(hs, ui.margins(-1, -2, 16, 10, 0, 10));
+          
+                  GridView grid = new GridView(m);
+                  grid.setNumColumns(4);
+                  grid.setHorizontalSpacing(ui.dp(8));
+                  grid.setVerticalSpacing(ui.dp(8));
+                  grid.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(12));
+                  adapter = new BaseAdapter() {
+                      public int getCount() { return shown.size(); }
+                      public Object getItem(int i) { return shown.get(i); }
+                      public long getItemId(int i) { return i; }
+                      public View getView(int i, View old, ViewGroup parent) {
+                          LinearLayout tile = (LinearLayout) old;
+                          if (tile == null) {
+                              tile = ui.column();
+                              tile.setBackground(ui.round(Ui.t[1], 14));
+                              tile.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
+                              for (int k = 0; k < 2; k++) {
+                                  TextView t = ui.text("", k == 0 ? 26 : 11, k == 0 ? Ui.t[2] : Ui.t[7]);
+                                  t.setGravity(Gravity.CENTER);
+                                  t.setSingleLine();
+                                  tile.addView(t, -1, ui.dp(k == 0 ? 40 : 18));
+                              }
+                          }
+                          String[] p = shown.get(i);
+                          TextView g = (TextView) tile.getChildAt(0);
+                          g.setTypeface(font(p[1]));
+                          g.setText(glyph(p));
+                          TextView n = (TextView) tile.getChildAt(1);
+                          n.setEllipsize(TextUtils.TruncateAt.END);
+                          n.setText(p[3]);
+                          return tile;
+                      }
+                  };
+                  grid.setAdapter(adapter);
+                  grid.setOnItemClickListener((a, v, i, id) -> choose(shown.get(i)));
+                  root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+                  search.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+                      public void onTextChanged(CharSequence c, int a, int b, int d) { }
+                      public void afterTextChanged(Editable x) { query = x.toString(); filter(); }
+                  });
+                  chips();
+                  filter();
+                  dialog = new ColorKit(m).full(root, Ui.t[0]);
+              }
+          }
+          END_OF_FILE
