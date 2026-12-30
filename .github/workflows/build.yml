@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 32
-                  versionName '0.32'
+                  versionCode 36
+                  versionName '0.36'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -1357,7 +1357,9 @@ jobs:
                       boolean here = current.equals(main);
                       String s = here ? editor.getText().toString() : new String(Files.readAllBytes(main.toPath()), "UTF-8");
                       if (s.matches("(?s).*(^|\n)[^%\n]*\\\\usepackage(\\[[^\\]]*\\])?\\{[^}]*\\b" + pack + "\\b.*")) return;
-                      String line = (pack.equals("tcolorbox") ? "\\usepackage[most]{" : "\\usepackage{") + pack + "}\n";
+                      String line = (pack.equals("tcolorbox") ? "\\usepackage[most]{"
+                      : pack.equals("ifsym") ? "\\usepackage[alpine,clock,electronic,geometry,misc,weather]{"
+                      : "\\usepackage{") + pack + "}\n";
                   if (here) Preamble.into(editor, line, 0);
                   else Files.write(main.toPath(), Preamble.add(s, line, 0).getBytes("UTF-8"));
               } catch (IOException e) { fail(e.toString()); }
@@ -6152,16 +6154,34 @@ jobs:
               IconScreen(MainActivity m) { this.m = m; ui = m.ui; }
           
               private Typeface font(String f) {
+                  if (f.equals("system")) return Typeface.DEFAULT;
                   return fonts.computeIfAbsent(f, k -> Typeface.createFromAsset(m.getAssets(), "icons/" + k));
               }
           
-              private static String glyph(String[] p) { return new String(Character.toChars(Integer.parseInt(p[2], 16))); }
+              private static String glyph(String[] p) { StringBuilder s = new StringBuilder(); for (String h : p[2].split("-")) s.appendCodePoint(Integer.parseInt(h, 16)); return s.toString(); }
           
+              /** Ikonni chizadi: shrift belgisi yoki rangli rasm (bclogo). */
+              private void draw(TextView v, String[] p, int size) {
+                  v.setCompoundDrawables(null, null, null, null);
+                  if (!p[1].equals("png")) {
+                      v.setTypeface(font(p[1]));
+                      v.setText(glyph(p));
+                      return;
+                  }
+                  v.setText("");
+                  try (InputStream in = m.getAssets().open("icons/bc/" + p[3] + ".png")) {
+                      android.graphics.drawable.BitmapDrawable d =
+                              new android.graphics.drawable.BitmapDrawable(m.getResources(), BitmapFactory.decodeStream(in));
+                      d.setBounds(0, 0, ui.dp(size), ui.dp(size));
+                      v.setCompoundDrawables(null, d, null, null);
+                  } catch (IOException e) { m.fail(e.toString()); }
+              }
+              
               private void filter() {
                   shown.clear();
                   String q = query.trim().toLowerCase().replace(' ', '-');
                   for (String[] p : all)
-                      if ((set == null || set.equals(p[0])) && p[3].contains(q)) shown.add(p);
+                      if ((set == null || set.equals(p[0])) && (p[3].contains(q) || p.length > 6 && p[6].contains(q))) shown.add(p);
                   count.setText(shown.size() + " ta");
                   adapter.notifyDataSetChanged();
               }
@@ -6185,8 +6205,8 @@ jobs:
                   box.setBackground(ui.round(Ui.t[1], 22));
                   box.setPadding(ui.dp(16), ui.dp(18), ui.dp(16), ui.dp(14));
           
-                  TextView big = ui.text(glyph(p), 64, Ui.t[2]);
-                  big.setTypeface(font(p[1]));
+                  TextView big = ui.text("", 64, Ui.t[2]);
+                  draw(big, p, 80);
                   big.setGravity(Gravity.CENTER);
                   box.addView(big, -1, ui.dp(96));
                   TextView code = ui.text(p[4], 18, Ui.t[3]);
@@ -6210,15 +6230,27 @@ jobs:
                       m.editor.requestFocus();
                       m.editor.insert(a, b, p[4], p[4].length());
                       m.need(p[5]);
+                      mfizz(p);
                   }), -1, ui.dp(52));
                   box.addView(action(R.drawable.ic_copy, L.t("tap_copy"), () -> {
                       d.dismiss();
                       ((ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE))
                               .setPrimaryClip(ClipData.newPlainText("icon", p[4]));
+                              mfizz(p);
                       m.success(L.t("copied"), p[4]);
                   }), -1, ui.dp(52));
               }
           
+              /** Mfizz va Unicode belgilar: shrift faylining o'zi loyihaga qo'yiladi. */
+              private void mfizz(String[] p) {
+                  String file = p[1].equals("mfizz.ttf") ? "font-mfizz.ttf" : p[1].equals("dejavu.ttf") ? "DejaVuSans.ttf" : null;
+              if (file == null) return;
+                  try (InputStream in = m.getAssets().open("icons/" + p[1])) {
+                      java.nio.file.Files.copy(in, new File(m.project, file).toPath(),
+                              java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                  } catch (IOException e) { m.fail(e.toString()); }
+              }
+              
               private View action(int icon, String label, Runnable run) {
                   LinearLayout r = ui.row();
                   r.setPadding(ui.dp(8), 0, ui.dp(8), 0);
@@ -6295,8 +6327,7 @@ jobs:
                           }
                           String[] p = shown.get(i);
                           TextView g = (TextView) tile.getChildAt(0);
-                          g.setTypeface(font(p[1]));
-                          g.setText(glyph(p));
+                          draw(g, p, 34);
                           TextView n = (TextView) tile.getChildAt(1);
                           n.setEllipsize(TextUtils.TruncateAt.END);
                           n.setText(p[3]);
