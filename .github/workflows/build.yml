@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 14
-                  versionName '0.14'
+                  versionCode 15
+                  versionName '0.15'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -48,6 +48,8 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'END_OF_FILE'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-feature android:name="android.hardware.camera" android:required="false"/>
               <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
               <application android:label="BiTeX" android:largeHeap="true" android:icon="@drawable/ic_app"
                   android:theme="@style/App">
@@ -687,6 +689,17 @@ jobs:
                   a("corners", "Burchaklar", "Corners", "Углы");
                   a("round", "Yumaloq burchak", "Rounded corners", "Скруглённые углы");
                   a("radius", "Radius", "Radius", "Радиус");
+                  a("copied", "Nusxalandi", "Copied", "Скопировано");
+                  a("open_tex", "Avval .tex faylni oching", "Open a .tex file first", "Сначала откройте .tex файл");
+                  a("remove", "Saqlanganlardan o‘chirish", "Remove", "Удалить");
+                  a("use_color", "Ishlatish", "Use", "Применить");
+                  a("color_count", "ta rang", "colors", "цветов");
+                  a("all", "Hammasi", "All", "Все");
+                  a("search_color", "Masalan: blue, Apricot, #FF8000", "e.g. blue, Apricot, #FF8000", "Например: blue, Apricot");
+                  a("no_camera", "Kamerani ochib bo‘lmadi", "Camera unavailable", "Камера недоступна");
+                  a("add_color", "Saqlash", "Add color", "Сохранить");
+                  a("color_saved", "Saqlandi", "Saved", "Сохранено");
+                  a("take_photo", "Suratga olish", "Capture", "Снимок");
                   a("projects", "Proyektlar", "Projects", "Проекты");
                   a("new_project", "Yangi proyekt", "New project", "Новый проект");
                   a("name", "Nomi", "Name", "Название");
@@ -1145,6 +1158,8 @@ jobs:
                   tools.addView(ui.icon(R.drawable.ic_file_add, Ui.t[3], Ui.t[0], () -> make(false)));
                   tools.addView(ui.icon(R.drawable.ic_folder_add, Ui.t[3], Ui.t[0], () -> make(true)));
                   tools.addView(ui.icon(R.drawable.ic_upload, Ui.t[3], Ui.t[0], this::pick));
+              tools.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+              tools.addView(ui.icon(R.drawable.ic_wheel, 0, Ui.t[0], () -> new ColorScreen(this).show()));
                   panel.addView(tools);
                   panel.addView(ui.line());
                   tree = ui.column();
@@ -1417,6 +1432,10 @@ jobs:
 
               @Override
               protected void onActivityResult(int request, int code, Intent data) {
+                  if (request == ColorScreen.PICK_IMAGE) {
+                      if (code == RESULT_OK && data != null && ColorScreen.open != null) ColorScreen.open.image(data.getData());
+                      return;
+                  }
                   if (request != PICK || code != RESULT_OK || data == null || project == null) return;
                   List<Uri> uris = new ArrayList<>();
                   if (data.getClipData() != null)
@@ -1438,6 +1457,12 @@ jobs:
                   expanded.add(folder);
                   fillTree();
                   drawer.open(true);
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+                  if (request == ColorScreen.ASK_CAMERA && ColorScreen.open != null)
+                      ColorScreen.open.permission(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
               }
 
               boolean save() {
@@ -3748,19 +3773,9 @@ jobs:
 
               // ---------- ranglar ----------
 
-              private static final String[] NAMES = {"red", "green", "blue", "cyan", "magenta", "yellow", "black", "white",
-                      "gray", "darkgray", "lightgray", "brown", "lime", "olive", "orange", "pink", "purple", "teal", "violet",
-                      "NavyBlue", "RoyalBlue", "RoyalPurple", "Maroon", "ForestGreen", "Emerald", "BrickRed", "OliveGreen",
-                      "Plum", "Turquoise", "Salmon", "RubineRed", "MidnightBlue", "SeaGreen", "Mahogany", "Orchid"};
-              private static final int[] RGB = {0xff0000, 0x00ff00, 0x0000ff, 0x00ffff, 0xff00ff, 0xffff00, 0x000000, 0xffffff,
-                      0x808080, 0x404040, 0xbfbfbf, 0xbf8040, 0xbfff00, 0x808000, 0xff8000, 0xffbfbf, 0xbf0040, 0x008080,
-                      0x800080, 0x006eb8, 0x0071bc, 0x613f99, 0xaf3235, 0x009b55, 0x00a99d, 0xb6321c, 0x3c8031,
-                      0x92268f, 0x00b4ce, 0xf69289, 0xed017d, 0x006795, 0x3fbc9d, 0xa9341f, 0xaf72b0};
-
               private static int one(String n) {
                   if (n.matches("#[0-9a-fA-F]{6}")) return 0xff000000 | Integer.parseInt(n.substring(1), 16);
-                  for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equals(n)) return 0xff000000 | RGB[i];
-                  return 0;
+                  return Palette.get(n);
               }
 
               /** Ifoda (teal!60!blue) rangi; noma'lum bo'lsa 0. */
@@ -4144,21 +4159,9 @@ jobs:
 
               // ---------- saqlangan ranglar ----------
 
-              /** Har bir yozuv: {nomi, ifodasi}. */
-              private List<String[]> saved() {
-                  List<String[]> out = new ArrayList<>();
-                  for (String line : m.prefs.getString("lavha_colors", "").split("\n")) {
-                      String[] p = line.split("\t");
-                      if (p.length == 2) out.add(p);
-                  }
-                  return out;
-              }
+              private List<String[]> saved() { return Saved.list(m.prefs); }
 
-              private void store(List<String[]> list) {
-                  StringBuilder s = new StringBuilder();
-                  for (String[] p : list) s.append(p[0]).append('\t').append(p[1]).append('\n');
-                  m.prefs.edit().putString("lavha_colors", s.toString()).apply();
-              }
+              private void store(List<String[]> list) { Saved.store(m.prefs, list); }
 
               private String nameOf(String expr) {
                   for (String[] p : saved()) if (p[1].equals(expr)) return p[0];
@@ -4997,6 +5000,1083 @@ jobs:
           ZLvtus+u++066/8q5I70/0LNr/yZp//TcWa3AL6301A7GeW8XschO8N/iX8rhjhJmeGkr8bY4Dpjv7q39IlXuTvCGaKesP7J6zft1V/WveiM3+AEf+PpeXt6
           lld7Snen7O4ertuY1UeM+/MTXA/Yd13Q9/Zde5lJ9h83oWppRLsAAA==
           END_B64
+      - name: Ranglar
+        run: |
+          cat > app/src/main/res/drawable/ic_wheel.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FF453A" android:pathData="M12,12L12.00,1.50A10.5,10.5 0,0 1,21.09,6.75Z"/>
+              <path android:fillColor="#FF9F0A" android:pathData="M12,12L21.09,6.75A10.5,10.5 0,0 1,21.09,17.25Z"/>
+              <path android:fillColor="#FFD60A" android:pathData="M12,12L21.09,17.25A10.5,10.5 0,0 1,12.00,22.50Z"/>
+              <path android:fillColor="#30D158" android:pathData="M12,12L12.00,22.50A10.5,10.5 0,0 1,2.91,17.25Z"/>
+              <path android:fillColor="#0A84FF" android:pathData="M12,12L2.91,17.25A10.5,10.5 0,0 1,2.91,6.75Z"/>
+              <path android:fillColor="#BF5AF2" android:pathData="M12,12L2.91,6.75A10.5,10.5 0,0 1,12.00,1.50Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M12,8.2a3.8,3.8 0,1 0,0.01 0z"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_camera.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:pathData="M5,7.5h2.5L9,5h6l1.5,2.5H19a2,2 0,0 1,2 2V17a2,2 0,0 1,-2 2H5a2,2 0,0 1,-2 -2V9.5a2,2 0,0 1,2 -2zM12,9.7a3.3,3.3 0,1 0,0.01 0z" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_bookmark.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:pathData="M7,4h10a1,1 0,0 1,1 1v15l-6,-4l-6,4V5a1,1 0,0 1,1 -1z" android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_bookmark_on.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:pathData="M7,4h10a1,1 0,0 1,1 1v15l-6,-4l-6,4V5a1,1 0,0 1,1 -1z" android:fillColor="#FF000000" android:strokeColor="#FF000000" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Palette.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import java.util.*;
+
+          /** xcolor ranglari (asosiy, dvipsnames, svgnames, x11names): qiymatlar PDF natijasidan olingan. */
+          final class Palette {
+              static final String[] SETS = {"xcolor", "dvipsnames", "svgnames", "x11names"};
+              private static final String[] DATA = {
+                  "black:000000 blue:0000FF brown:BF8040 cyan:00ADEF darkgray:404040 gray:808080 green:00FF00 "
+                      + "lightgray:BFBFBF lime:BFFF00 magenta:EC008C olive:8D8600 orange:FF8000 pink:FFBFBF purple:BF0040 "
+                      + "red:FF0000 teal:008080 violet:800080 white:FFFFFF yellow:FFF200",
+                  "GreenYellow:ADFF2F Yellow:FFFF00 Goldenrod:DAA520 Dandelion:FAB42C Apricot:F9AD6F Peach:F68548 "
+                      + "Melon:F68D6D YellowOrange:F7980F Orange:FFA500 BurntOrange:F68512 Bittersweet:BF3F15 "
+                      + "RedOrange:F14B2E Mahogany:A7271F Maroon:800000 BrickRed:B5251C Red:FF0000 OrangeRed:FF4500 "
+                      + "RubineRed:EC047E WildStrawberry:ED1466 Salmon:FA8072 CarnationPink:F35EB7 Magenta:FF00FF "
+                      + "VioletRed:D02090 Rhodamine:EF2EA1 Mulberry:A82596 RedViolet:9F1465 Fuchsia:FF00FF Lavender:E5E5FA "
+                      + "Thistle:D8BFD8 Orchid:DA70D6 DarkOrchid:9932CC Purple:800080 Plum:DDA0DD Violet:EE82EE "
+                      + "RoyalPurple:5B349A BlueViolet:8A2BE2 Periwinkle:786DBE CadetBlue:5F9EA0 CornflowerBlue:6495ED "
+                      + "MidnightBlue:191970 NavyBlue:000080 RoyalBlue:4169E1 Blue:0000FF Cerulean:14A3E6 Cyan:00FFFF "
+                      + "ProcessBlue:0AB0F0 SkyBlue:87CEEB Turquoise:40E0D0 TealBlue:23B3B3 Aquamarine:7FFFD4 "
+                      + "BlueGreen:26B7B8 Emerald:00A99F JungleGreen:03AA9C SeaGreen:2E8B57 Green:008000 ForestGreen:228B22 "
+                      + "PineGreen:10886E LimeGreen:32CD32 YellowGreen:9ACD32 SpringGreen:00FF7F OliveGreen:3B7D25 "
+                      + "RawSienna:94340E Sepia:5F1609 Brown:A52A2A Tan:D2B48C Gray:808080 Black:000000 White:FFFFFF",
+                  "AliceBlue:F0F8FF AntiqueWhite:FAEBD7 Aqua:00FFFF Azure:F0FFFF Beige:F5F5DC Bisque:FFE4C4 "
+                      + "BlanchedAlmond:FFEBCD BurlyWood:DEB887 Chartreuse:7FFF00 Chocolate:D2691E Coral:FF7F50 "
+                      + "Cornsilk:FFF8DC Crimson:DC143C DarkBlue:00008B DarkCyan:008B8B DarkGoldenrod:B8860B DarkGray:A9A9A9 "
+                      + "DarkGreen:006400 DarkGrey:A9A9A9 DarkKhaki:BDB76B DarkMagenta:8B008B DarkOliveGreen:556B2F "
+                      + "DarkOrange:FF8C00 DarkRed:8B0000 DarkSalmon:E9967A DarkSeaGreen:8FBC8F DarkSlateBlue:483D8B "
+                      + "DarkSlateGray:2F4F4F DarkSlateGrey:2F4F4F DarkTurquoise:00CED1 DarkViolet:9400D3 DeepPink:FF1493 "
+                      + "DeepSkyBlue:00BFFF DimGray:696969 DimGrey:696969 DodgerBlue:1E90FF FireBrick:B22222 "
+                      + "FloralWhite:FFFAF0 Gainsboro:DCDCDC GhostWhite:F8F8FF Gold:FFD700 Grey:808080 Honeydew:F0FFF0 "
+                      + "HotPink:FF69B4 IndianRed:CD5C5C Indigo:4B0082 Ivory:FFFFF0 Khaki:F0E58C LavenderBlush:FFF0F5 "
+                      + "LawnGreen:7CFC00 LemonChiffon:FFFACD LightBlue:ADD8E5 LightCoral:F08080 LightCyan:E0FFFF "
+                      + "LightGoldenrod:EEDD82 LightGoldenrodYellow:FAFAD2 LightGray:D3D3D3 LightGreen:90EE90 "
+                      + "LightGrey:D3D3D3 LightPink:FFB6C1 LightSalmon:FFA07A LightSeaGreen:20B2AA LightSkyBlue:87CEFA "
+                      + "LightSlateBlue:8470FF LightSlateGray:778899 LightSlateGrey:778899 LightSteelBlue:B0C4DE "
+                      + "LightYellow:FFFFE0 Lime:00FF00 Linen:FAF0E5 MediumAquamarine:66CDAA MediumBlue:0000CD "
+                      + "MediumOrchid:BA55D3 MediumPurple:9370DB MediumSeaGreen:3CB271 MediumSlateBlue:7B68EE "
+                      + "MediumSpringGreen:00FA9A MediumTurquoise:48D1CC MediumVioletRed:C71585 MintCream:F5FFFA "
+                      + "MistyRose:FFE4E1 Moccasin:FFE4B5 NavajoWhite:FFDEAD Navy:000080 OldLace:FDF5E5 Olive:808000 "
+                      + "OliveDrab:6B8E23 PaleGoldenrod:EEE8AA PaleGreen:98FB98 PaleTurquoise:AFEEEE PaleVioletRed:DB7093 "
+                      + "PapayaWhip:FFEFD5 PeachPuff:FFDAB9 Peru:CD853F Pink:FFC0CB PowderBlue:B0E0E5 RosyBrown:BC8F8F "
+                      + "SaddleBrown:8B4513 SandyBrown:F4A460 Seashell:FFF5EE Sienna:A0522D Silver:C0C0C0 SlateBlue:6A5ACD "
+                      + "SlateGray:708090 SlateGrey:708090 Snow:FFFAFA SteelBlue:4682B4 Teal:008080 Tomato:FF6347 "
+                      + "Wheat:F5DEB2 WhiteSmoke:F5F5F5",
+                  "AntiqueWhite1:FFEFDB AntiqueWhite2:EEDFCC AntiqueWhite3:CDC0B0 AntiqueWhite4:8B8378 "
+                      + "Aquamarine1:7FFFD4 Aquamarine2:76EEC6 Aquamarine3:66CDAA Aquamarine4:458B74 Azure1:F0FFFF "
+                      + "Azure2:E0EEEE Azure3:C1CDCD Azure4:838B8B Bisque1:FFE4C4 Bisque2:EED5B7 Bisque3:CDB79E "
+                      + "Bisque4:8B7D6B Blue1:0000FF Blue2:0000EE Blue3:0000CD Blue4:00008B Brown1:FF4040 Brown2:EE3B3B "
+                      + "Brown3:CD3333 Brown4:8B2323 Burlywood1:FFD39B Burlywood2:EEC591 Burlywood3:CDAA7D Burlywood4:8B7355 "
+                      + "CadetBlue1:98F5FF CadetBlue2:8EE5EE CadetBlue3:7AC5CD CadetBlue4:53868B Chartreuse1:7FFF00 "
+                      + "Chartreuse2:76EE00 Chartreuse3:66CD00 Chartreuse4:458B00 Chocolate1:FF7F24 Chocolate2:EE7621 "
+                      + "Chocolate3:CD661D Chocolate4:8B4513 Coral1:FF7256 Coral2:EE6A50 Coral3:CD5B45 Coral4:8B3E2F "
+                      + "Cornsilk1:FFF8DC Cornsilk2:EEE8CD Cornsilk3:CDC8B1 Cornsilk4:8B8878 Cyan1:00FFFF Cyan2:00EEEE "
+                      + "Cyan3:00CDCD Cyan4:008B8B DarkGoldenrod1:FFB90F DarkGoldenrod2:EEAD0E DarkGoldenrod3:CD950C "
+                      + "DarkGoldenrod4:8B6508 DarkOliveGreen1:CAFF70 DarkOliveGreen2:BCEE68 DarkOliveGreen3:A2CD5A "
+                      + "DarkOliveGreen4:6E8B3D DarkOrange1:FF7F00 DarkOrange2:EE7600 DarkOrange3:CD6600 DarkOrange4:8B4500 "
+                      + "DarkOrchid1:BF3EFF DarkOrchid2:B23AEE DarkOrchid3:9A32CD DarkOrchid4:68228B DarkSeaGreen1:C1FFC1 "
+                      + "DarkSeaGreen2:B4EEB4 DarkSeaGreen3:9BCD9B DarkSeaGreen4:698B69 DarkSlateGray1:97FFFF "
+                      + "DarkSlateGray2:8DEEEE DarkSlateGray3:79CDCD DarkSlateGray4:528B8B DeepPink1:FF1493 DeepPink2:EE1289 "
+                      + "DeepPink3:CD1076 DeepPink4:8B0A50 DeepSkyBlue1:00BFFF DeepSkyBlue2:00B2EE DeepSkyBlue3:009ACD "
+                      + "DeepSkyBlue4:00688B DodgerBlue1:1E90FF DodgerBlue2:1C86EE DodgerBlue3:1874CD DodgerBlue4:104E8B "
+                      + "Firebrick1:FF3030 Firebrick2:EE2C2C Firebrick3:CD2626 Firebrick4:8B1919 Gold1:FFD700 Gold2:EEC900 "
+                      + "Gold3:CDAD00 Gold4:8B7500 Goldenrod1:FFC125 Goldenrod2:EEB422 Goldenrod3:CD9B1D Goldenrod4:8B6914 "
+                      + "Green1:00FF00 Green2:00EE00 Green3:00CD00 Green4:008B00 Honeydew1:F0FFF0 Honeydew2:E0EEE0 "
+                      + "Honeydew3:C1CDC1 Honeydew4:838B83 HotPink1:FF6EB4 HotPink2:EE6AA7 HotPink3:CD6090 HotPink4:8B3A62 "
+                      + "IndianRed1:FF6A6A IndianRed2:EE6363 IndianRed3:CD5555 IndianRed4:8B3A3A Ivory1:FFFFF0 Ivory2:EEEEE0 "
+                      + "Ivory3:CDCDC1 Ivory4:8B8B83 Khaki1:FFF68F Khaki2:EEE585 Khaki3:CDC673 Khaki4:8B864E "
+                      + "LavenderBlush1:FFF0F5 LavenderBlush2:EEE0E5 LavenderBlush3:CDC1C5 LavenderBlush4:8B8386 "
+                      + "LemonChiffon1:FFFACD LemonChiffon2:EEE9BF LemonChiffon3:CDC9A5 LemonChiffon4:8B8970 "
+                      + "LightBlue1:BFEFFF LightBlue2:B2DFEE LightBlue3:9AC0CD LightBlue4:68838B LightCyan1:E0FFFF "
+                      + "LightCyan2:D1EEEE LightCyan3:B4CDCD LightCyan4:7A8B8B LightGoldenrod1:FFEC8B LightGoldenrod2:EEDC82 "
+                      + "LightGoldenrod3:CDBE70 LightGoldenrod4:8B814C LightPink1:FFAEB9 LightPink2:EEA2AD LightPink3:CD8C95 "
+                      + "LightPink4:8B5F65 LightSalmon1:FFA07A LightSalmon2:EE9572 LightSalmon3:CD8162 LightSalmon4:8B5742 "
+                      + "LightSkyBlue1:B0E2FF LightSkyBlue2:A4D3EE LightSkyBlue3:8DB6CD LightSkyBlue4:607B8B "
+                      + "LightSteelBlue1:CAE1FF LightSteelBlue2:BCD2EE LightSteelBlue3:A2B5CD LightSteelBlue4:6E7B8B "
+                      + "LightYellow1:FFFFE0 LightYellow2:EEEED1 LightYellow3:CDCDB4 LightYellow4:8B8B7A Magenta1:FF00FF "
+                      + "Magenta2:EE00EE Magenta3:CD00CD Magenta4:8B008B Maroon1:FF34B2 Maroon2:EE30A7 Maroon3:CD2990 "
+                      + "Maroon4:8B1C62 MediumOrchid1:E066FF MediumOrchid2:D15FEE MediumOrchid3:B452CD MediumOrchid4:7A378B "
+                      + "MediumPurple1:AB82FF MediumPurple2:9F79EE MediumPurple3:8968CD MediumPurple4:5D478B "
+                      + "MistyRose1:FFE4E1 MistyRose2:EED5D2 MistyRose3:CDB7B5 MistyRose4:8B7D7B NavajoWhite1:FFDEAD "
+                      + "NavajoWhite2:EECFA1 NavajoWhite3:CDB28B NavajoWhite4:8B795E OliveDrab1:C0FF3E OliveDrab2:B2EE3A "
+                      + "OliveDrab3:9ACD32 OliveDrab4:698B22 Orange1:FFA500 Orange2:EE9A00 Orange3:CD8500 Orange4:8B5A00 "
+                      + "OrangeRed1:FF4500 OrangeRed2:EE4000 OrangeRed3:CD3700 OrangeRed4:8B2500 Orchid1:FF83FA "
+                      + "Orchid2:EE7AE9 Orchid3:CD69C9 Orchid4:8B4789 PaleGreen1:9AFF9A PaleGreen2:90EE90 PaleGreen3:7CCD7C "
+                      + "PaleGreen4:548B54 PaleTurquoise1:BBFFFF PaleTurquoise2:AEEEEE PaleTurquoise3:96CDCD "
+                      + "PaleTurquoise4:668B8B PaleVioletRed1:FF82AB PaleVioletRed2:EE799F PaleVioletRed3:CD6889 "
+                      + "PaleVioletRed4:8B475D PeachPuff1:FFDAB9 PeachPuff2:EECBAD PeachPuff3:CDAF95 PeachPuff4:8B7765 "
+                      + "Pink1:FFB5C5 Pink2:EEA9B8 Pink3:CD919E Pink4:8B636C Plum1:FFBBFF Plum2:EEAEEE Plum3:CD96CD "
+                      + "Plum4:8B668B Purple1:9B30FF Purple2:912CEE Purple3:7D26CD Purple4:55198B Red1:FF0000 Red2:EE0000 "
+                      + "Red3:CD0000 Red4:8B0000 RosyBrown1:FFC1C1 RosyBrown2:EEB4B4 RosyBrown3:CD9B9B RosyBrown4:8B6969 "
+                      + "RoyalBlue1:4876FF RoyalBlue2:436EEE RoyalBlue3:3A5FCD RoyalBlue4:27408B Salmon1:FF8C69 "
+                      + "Salmon2:EE8262 Salmon3:CD7054 Salmon4:8B4C39 SeaGreen1:54FF9F SeaGreen2:4EEE94 SeaGreen3:43CD80 "
+                      + "SeaGreen4:2E8B57 Seashell1:FFF5EE Seashell2:EEE5DE Seashell3:CDC5BF Seashell4:8B8682 Sienna1:FF8247 "
+                      + "Sienna2:EE7942 Sienna3:CD6839 Sienna4:8B4726 SkyBlue1:87CEFF SkyBlue2:7EC0EE SkyBlue3:6CA6CD "
+                      + "SkyBlue4:4A708B SlateBlue1:836FFF SlateBlue2:7A67EE SlateBlue3:6959CD SlateBlue4:473C8B "
+                      + "SlateGray1:C6E2FF SlateGray2:B9D3EE SlateGray3:9FB6CD SlateGray4:6C7B8B Snow1:FFFAFA Snow2:EEE9E9 "
+                      + "Snow3:CDC9C9 Snow4:8B8989 SpringGreen1:00FF7F SpringGreen2:00EE76 SpringGreen3:00CD66 "
+                      + "SpringGreen4:008B45 SteelBlue1:63B8FF SteelBlue2:5CACEE SteelBlue3:4F94CD SteelBlue4:36648B "
+                      + "Tan1:FFA54F Tan2:EE9A49 Tan3:CD853F Tan4:8B5A2B Thistle1:FFE1FF Thistle2:EED2EE Thistle3:CDB5CD "
+                      + "Thistle4:8B7B8B Tomato1:FF6347 Tomato2:EE5C42 Tomato3:CD4F39 Tomato4:8B3626 Turquoise1:00F5FF "
+                      + "Turquoise2:00E5EE Turquoise3:00C5CD Turquoise4:00868B VioletRed1:FF3E96 VioletRed2:EE3A8C "
+                      + "VioletRed3:CD3278 VioletRed4:8B2252 Wheat1:FFE7BA Wheat2:EED8AE Wheat3:CDBA96 Wheat4:8B7E66 "
+                      + "Yellow1:FFFF00 Yellow2:EEEE00 Yellow3:CDCD00 Yellow4:8B8B00 Gray0:BEBEBE Green0:00FF00 Grey0:BEBEBE "
+                      + "Maroon0:B03060 Purple0:A020F0"};
+
+              static final class Entry {
+                  final String name;
+                  final int rgb, set;
+                  Entry(String name, int rgb, int set) { this.name = name; this.rgb = rgb; this.set = set; }
+              }
+
+              static final List<Entry> ALL = new ArrayList<>();
+              private static final Map<String, Entry> MAP = new HashMap<>();
+
+              static {
+                  for (int set = 0; set < DATA.length; set++)
+                      for (String item : DATA[set].trim().split(" ")) {
+                          int k = item.indexOf(':');
+                          Entry e = new Entry(item.substring(0, k), 0xff000000 | Integer.parseInt(item.substring(k + 1), 16), set);
+                          ALL.add(e);
+                          MAP.put(e.name, e);
+                      }
+              }
+
+              /** Nomli rang; topilmasa 0. */
+              static int get(String name) {
+                  Entry e = MAP.get(name);
+                  return e == null ? 0 : e.rgb;
+              }
+
+              static Entry find(String name) { return MAP.get(name); }
+
+              /** Berilgan rangga eng yaqin nomli rang. */
+              static Entry nearest(int c) {
+                  Entry best = null;
+                  long min = Long.MAX_VALUE;
+                  for (Entry e : ALL) {
+                      int r = (c >> 16 & 255) - (e.rgb >> 16 & 255), g = (c >> 8 & 255) - (e.rgb >> 8 & 255),
+                              b = (c & 255) - (e.rgb & 255);
+                      long d = 2L * r * r + 4L * g * g + 3L * b * b;
+                      if (d < min) { min = d; best = e; }
+                  }
+                  return best;
+              }
+
+              static String hex(int c) { return String.format("#%06X", c & 0xffffff); }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Saved.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.content.SharedPreferences;
+          import java.util.*;
+
+          /** Saqlangan ranglar: ranglar oynasi va lavha oynasi uchun umumiy. Yozuv: {nomi, ifodasi}. */
+          final class Saved {
+              static List<String[]> list(SharedPreferences prefs) {
+                  List<String[]> out = new ArrayList<>();
+                  for (String line : prefs.getString("lavha_colors", "").split("\n")) {
+                      String[] p = line.split("\t");
+                      if (p.length == 2) out.add(p);
+                  }
+                  return out;
+              }
+
+              static void store(SharedPreferences prefs, List<String[]> list) {
+                  StringBuilder s = new StringBuilder();
+                  for (String[] p : list) s.append(p[0]).append('\t').append(p[1]).append('\n');
+                  prefs.edit().putString("lavha_colors", s.toString()).apply();
+              }
+
+              static boolean has(SharedPreferences prefs, String expr) {
+                  for (String[] p : list(prefs)) if (p[1].equalsIgnoreCase(expr)) return true;
+                  return false;
+              }
+
+              static void add(SharedPreferences prefs, String name, String expr) {
+                  List<String[]> all = list(prefs);
+                  String n = name.replaceAll("[\t\n]", " ").trim();
+                  String label = n.isEmpty() ? expr : n;
+                  all.removeIf(p -> p[1].equalsIgnoreCase(expr));
+                  all.add(0, new String[]{label, expr});
+                  store(prefs, all);
+              }
+
+              static void remove(SharedPreferences prefs, String expr) {
+                  List<String[]> all = list(prefs);
+                  all.removeIf(p -> p[1].equalsIgnoreCase(expr));
+                  store(prefs, all);
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/ColorKit.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.app.Dialog;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.text.TextUtils;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.*;
+
+          /** Rang oynalari uchun umumiy qismlar: tafsilot varaqasi, saqlash, matnga qo'shish. */
+          class ColorKit {
+              final MainActivity m;
+              final Ui ui;
+              /** Ochiq oynalar: rang matnga qo'shilganda hammasi yopiladi. */
+              final List<Dialog> stack = new ArrayList<>();
+
+              ColorKit(MainActivity m) { this.m = m; ui = m.ui; }
+
+              static int onColor(int c) {
+                  return Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114 > 150000 ? 0xff111111 : 0xffffffff;
+              }
+
+              static int value(String expr) {
+                  int c = Lavha.color(expr);
+                  return c == 0 ? 0xff888888 : c;
+              }
+
+              Dialog full(View content, int bar) {
+                  Dialog d = new Dialog(m, R.style.App);
+                  d.setContentView(content);
+                  Window w = d.getWindow();
+                  w.setLayout(-1, -1);
+                  w.setStatusBarColor(bar);
+                  w.setNavigationBarColor(bar);
+                  int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                  w.getDecorView().setSystemUiVisibility(onColor(bar) != 0xffffffff ? light : 0);
+                  stack.add(d);
+                  d.show();
+                  return d;
+              }
+
+              void copy(String s) {
+                  ((ClipboardManager) m.getSystemService(Context.CLIPBOARD_SERVICE))
+                          .setPrimaryClip(ClipData.newPlainText("color", s));
+                  m.toast(L.t("copied") + ": " + s);
+              }
+
+              /** Tanlangan matnni shu rangga bo'yaydi. */
+              void insert(String expr) {
+                  if (m.editor == null) { m.toast(L.t("open_tex")); return; }
+                  int x = m.editor.getSelectionStart(), y = m.editor.getSelectionEnd();
+                  int a = Math.max(0, Math.min(x, y)), b = Math.max(a, Math.max(x, y));
+                  String head = expr.startsWith("#") ? "\\textcolor[HTML]{" + expr.substring(1).toUpperCase() + "}{"
+                          : "\\textcolor{" + expr + "}{";
+                  String code = head + m.editor.getText().subSequence(a, b) + "}";
+                  for (int i = stack.size() - 1; i >= 0; i--) stack.get(i).dismiss();
+                  stack.clear();
+                  if (m.drawer != null) m.drawer.open(false);
+                  m.editor.requestFocus();
+                  m.editor.insert(a, b, code, a == b ? head.length() : code.length());
+                  m.need("xcolor");
+              }
+
+              GradientDrawable swatch(int c, float radius) {
+                  GradientDrawable g = ui.round(c, Math.round(radius));
+                  g.setStroke(Math.max(1, ui.dp(0.7f)), 0x30888888);
+                  return g;
+              }
+
+              private View infoRow(String name, String value) {
+                  LinearLayout r = ui.row();
+                  r.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11));
+                  r.setBackground(ui.press(0, 0));
+                  r.addView(ui.text(name, 14, Ui.t[7]), ui.dp(64), -2);
+                  TextView v = ui.text(value, 14.5f, Ui.t[2]);
+                  v.setGravity(Gravity.END);
+                  r.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
+                  r.setOnClickListener(x -> copy(value));
+                  return r;
+              }
+
+              private TextView pill(String s, int back, int color) {
+                  TextView v = ui.bold(s, 15, color);
+                  v.setGravity(Gravity.CENTER);
+                  v.setBackground(ui.press(back, 14));
+                  return v;
+              }
+
+              /** Pastdan chiqadigan tafsilot varaqasi. changed - saqlanganlar o'zgarganda. */
+              void details(String expr, Runnable changed) {
+                  LinearLayout panel = ui.column();
+                  panel.setBackground(ui.round(Ui.t[0], 28));
+                  panel.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(14));
+                  View grab = new View(m);
+                  grab.setBackground(ui.round(Ui.t[8], 3));
+                  LinearLayout.LayoutParams gp = ui.margins(ui.dp(38), ui.dp(5), 0, 0, 0, 10);
+                  gp.width = ui.dp(38);
+                  gp.height = ui.dp(5);
+                  gp.gravity = Gravity.CENTER_HORIZONTAL;
+                  panel.addView(grab, gp);
+                  LinearLayout content = ui.column();
+                  ScrollView sv = new ScrollView(m);
+                  sv.addView(content);
+                  panel.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1));
+                  LinearLayout wrap = ui.column();
+                  wrap.setPadding(ui.dp(8), ui.dp(40), ui.dp(8), ui.dp(8));
+                  wrap.addView(panel);
+                  Dialog d = ui.window(wrap, Gravity.BOTTOM, -1);
+                  stack.add(d);
+                  fill(content, expr, expr, changed);
+              }
+
+              private void fill(LinearLayout content, String base, String expr, Runnable changed) {
+                  content.removeAllViews();
+                  int c = value(expr);
+                  boolean hex = expr.startsWith("#");
+                  boolean saved = Saved.has(m.prefs, expr);
+                  String title = expr;
+                  for (String[] p : Saved.list(m.prefs)) if (p[1].equalsIgnoreCase(expr)) title = p[0];
+
+                  FrameLayout top = new FrameLayout(m);
+                  top.setBackground(swatch(c, 22));
+                  LinearLayout names = ui.column();
+                  TextView big = ui.bold(title, 23, onColor(c));
+                  big.setSingleLine();
+                  big.setEllipsize(TextUtils.TruncateAt.END);
+                  names.addView(big);
+                  String set = "";
+                  Palette.Entry e = Palette.find(expr.split("!")[0]);
+                  if (hex) set = "≈ " + Palette.nearest(c).name;
+                  else if (e != null) set = Palette.SETS[e.set];
+                  names.addView(ui.text(Palette.hex(c) + "  ·  " + set, 13, onColor(c)));
+                  FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+                  np.setMargins(ui.dp(18), 0, ui.dp(18), ui.dp(14));
+                  top.addView(names, np);
+                  ImageView mark = ui.image(saved ? R.drawable.ic_bookmark_on : R.drawable.ic_bookmark, onColor(c));
+                  mark.setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11));
+                  mark.setBackground(ui.press((onColor(c) & 0xffffff) | 0x22000000, 22));
+                  FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(ui.dp(44), ui.dp(44), Gravity.TOP | Gravity.END);
+                  mp.setMargins(0, ui.dp(12), ui.dp(12), 0);
+                  top.addView(mark, mp);
+                  content.addView(top, -1, ui.dp(140));
+
+                  // saqlash uchun nom (nomli ranglarda ixtiyoriy)
+                  EditText label = new EditText(m);
+                  label.setHint(L.t("color_name"));
+                  label.setSingleLine();
+                  label.setTextSize(15);
+                  label.setTypeface(ui.font(false));
+                  label.setTextColor(Ui.t[2]);
+                  label.setHintTextColor(Ui.t[7]);
+                  label.setBackground(ui.round(Ui.t[1], 14));
+                  label.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+                  if (saved && !title.equals(expr)) label.setText(title);
+                  content.addView(label, ui.margins(-1, -2, 0, 10, 0, 0));
+                  // saqlangan rangning nomi yozilishi bilan yangilanadi
+                  label.addTextChangedListener(new android.text.TextWatcher() {
+                      public void beforeTextChanged(CharSequence t, int a, int b, int n) { }
+                      public void onTextChanged(CharSequence t, int a, int b, int n) { }
+                      public void afterTextChanged(android.text.Editable t) {
+                          if (!Saved.has(m.prefs, expr)) return;
+                          Saved.add(m.prefs, t.toString(), expr);
+                          big.setText(t.toString().trim().isEmpty() ? expr : t.toString());
+                          if (changed != null) changed.run();
+                      }
+                  });
+                  mark.setOnClickListener(x -> {
+                      if (Saved.has(m.prefs, expr)) Saved.remove(m.prefs, expr);
+                      else Saved.add(m.prefs, label.getText().toString(), expr);
+                      fill(content, base, expr, changed);
+                      if (changed != null) changed.run();
+                  });
+
+                  LinearLayout info = ui.column();
+                  info.setBackground(ui.round(Ui.t[1], 16));
+                  info.setClipToOutline(true);
+                  float[] hsv = new float[3];
+                  Color.colorToHSV(c, hsv);
+                  info.addView(infoRow("HEX", Palette.hex(c)));
+                  info.addView(ui.line());
+                  info.addView(infoRow("RGB", Color.red(c) + ", " + Color.green(c) + ", " + Color.blue(c)));
+                  info.addView(ui.line());
+                  info.addView(infoRow("HSB", Math.round(hsv[0]) + "°, " + Math.round(hsv[1] * 100) + "%, "
+                          + Math.round(hsv[2] * 100) + "%"));
+                  info.addView(ui.line());
+                  info.addView(infoRow("LaTeX", hex ? "\\color[HTML]{" + expr.substring(1) + "}" : "\\color{" + expr + "}"));
+                  content.addView(info, ui.margins(-1, -2, 0, 10, 0, 0));
+
+                  if (!hex) {
+                      LinearLayout shades = ui.row();
+                      String root = base.split("!")[0];
+                      for (int p : new int[]{100, 80, 60, 40, 20}) {
+                          String s = p == 100 ? root : root + "!" + p;
+                          TextView v = ui.text(p + "%", 11, onColor(value(s)));
+                          v.setGravity(Gravity.CENTER);
+                          GradientDrawable g = swatch(value(s), 12);
+                          if (s.equals(expr)) g.setStroke(ui.dp(2.5f), Ui.t[3]);
+                          v.setBackground(g);
+                          v.setOnClickListener(x -> fill(content, base, s, changed));
+                          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(44), 1);
+                          lp.setMargins(ui.dp(3), 0, ui.dp(3), 0);
+                          shades.addView(v, lp);
+                      }
+                      content.addView(shades, ui.margins(-1, -2, -3, 10, -3, 0));
+                  }
+
+                  LinearLayout buttons = ui.row();
+                  TextView save = pill(saved ? L.t("remove") : L.t("save_color"), Ui.t[1], Ui.t[3]);
+                  save.setOnClickListener(x -> mark.performClick());
+                  TextView use = pill(L.t("use_color"), Ui.t[3], 0xffffffff);
+                  use.setOnClickListener(x -> insert(expr));
+                  buttons.addView(save, new LinearLayout.LayoutParams(0, ui.dp(50), 1));
+                  LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(0, ui.dp(50), 1);
+                  up.leftMargin = ui.dp(10);
+                  buttons.addView(use, up);
+                  content.addView(buttons, ui.margins(-1, -2, 0, 12, 0, 0));
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/ColorScreen.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.Manifest;
+          import android.app.Dialog;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.graphics.Bitmap;
+          import android.graphics.ImageDecoder;
+          import android.net.Uri;
+          import android.text.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.*;
+
+          /** Ranglar kutubxonasi. */
+          class ColorScreen {
+              static final int PICK_IMAGE = 2, ASK_CAMERA = 7;
+              /** Ochiq turgan oyna: galereya va ruxsat natijasi shunga keladi. */
+              static ColorScreen open;
+
+              private final MainActivity m;
+              private final Ui ui;
+              private final ColorKit kit;
+              private final List<String[]> shown = new ArrayList<>();
+              private BaseAdapter adapter;
+              private TextView count;
+              private LinearLayout chips;
+              private int filter = 0;
+              private String query = "";
+
+              ColorScreen(MainActivity m) {
+                  this.m = m;
+                  ui = m.ui;
+                  kit = new ColorKit(m);
+              }
+
+              private void refresh() {
+                  shown.clear();
+                  String q = query.trim().toLowerCase();
+                  if (filter == 5) {
+                      for (String[] p : Saved.list(m.prefs))
+                          if (p[0].toLowerCase().contains(q) || p[1].toLowerCase().contains(q)) shown.add(p);
+                  } else {
+                      for (Palette.Entry e : Palette.ALL)
+                          if ((filter == 0 || e.set == filter - 1) && (e.name.toLowerCase().contains(q)
+                                  || Palette.hex(e.rgb).toLowerCase().contains(q)))
+                              shown.add(new String[]{e.name, e.name});
+                  }
+                  count.setText(shown.size() + " " + L.t(filter == 5 && shown.isEmpty() ? "no_colors" : "color_count"));
+                  adapter.notifyDataSetChanged();
+              }
+
+              private void chips() {
+                  chips.removeAllViews();
+                  String[] names = {L.t("all"), "xcolor", "dvips", "SVG", "X11", L.t("saved_colors")};
+                  for (int i = 0; i < names.length; i++) {
+                      int n = i;
+                      TextView v = i == filter ? ui.bold(names[i], 14, 0xffffffff) : ui.text(names[i], 14, Ui.t[2]);
+                      v.setGravity(Gravity.CENTER);
+                      v.setPadding(ui.dp(18), 0, ui.dp(18), 0);
+                      v.setBackground(ui.press(i == filter ? Ui.t[3] : Ui.t[1], 19));
+                      v.setOnClickListener(x -> { filter = n; chips(); refresh(); });
+                      chips.addView(v, ui.margins(-2, ui.dp(38), 0, 0, 8, 0));
+                  }
+              }
+
+              void show() {
+                  open = this;
+                  LinearLayout root = ui.column();
+                  root.setBackgroundColor(Ui.t[0]);
+
+                  LinearLayout bar = ui.row();
+                  bar.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), 0);
+                  Dialog[] self = new Dialog[1];
+                  bar.addView(ui.icon(R.drawable.ic_back, Ui.t[2], Ui.t[1], () -> self[0].dismiss()));
+                  bar.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1));
+                  bar.addView(ui.icon(R.drawable.ic_image, Ui.t[3], Ui.t[1], this::gallery));
+                  bar.addView(ui.icon(R.drawable.ic_camera, Ui.t[3], Ui.t[1], this::camera));
+                  root.addView(bar);
+
+                  TextView title = ui.text(L.t("colors"), 30, Ui.t[2]);
+                  title.setTypeface(m.getResources().getFont(R.font.lm_bold));
+                  title.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(10));
+                  root.addView(title);
+
+                  EditText search = new EditText(m);
+                  search.setHint(L.t("search_color"));
+                  search.setSingleLine();
+                  search.setTextSize(15);
+                  search.setTypeface(ui.font(false));
+                  search.setTextColor(Ui.t[2]);
+                  search.setHintTextColor(Ui.t[7]);
+                  search.setBackground(ui.round(Ui.t[1], 14));
+                  search.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
+                  root.addView(search, ui.margins(-1, -2, 16, 0, 16, 0));
+
+                  chips = ui.row();
+                  chips.setPadding(ui.dp(16), ui.dp(10), ui.dp(8), 0);
+                  HorizontalScrollView hs = new HorizontalScrollView(m);
+                  hs.setHorizontalScrollBarEnabled(false);
+                  hs.addView(chips);
+                  root.addView(hs);
+
+                  count = ui.text("", 13, Ui.t[7]);
+                  count.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(8));
+                  root.addView(count);
+
+                  GridView grid = new GridView(m);
+                  grid.setNumColumns(Math.max(3, m.getResources().getDisplayMetrics().widthPixels / ui.dp(120)));
+                  grid.setHorizontalSpacing(ui.dp(9));
+                  grid.setVerticalSpacing(ui.dp(9));
+                  grid.setPadding(ui.dp(14), 0, ui.dp(14), ui.dp(16));
+                  grid.setClipToPadding(false);
+                  grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
+                  adapter = new BaseAdapter() {
+                      public int getCount() { return shown.size(); }
+                      public Object getItem(int i) { return shown.get(i); }
+                      public long getItemId(int i) { return i; }
+                      public View getView(int i, View old, ViewGroup parent) {
+                          LinearLayout tile = (LinearLayout) old;
+                          if (tile == null) {
+                              tile = ui.column();
+                              tile.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(6));
+                              tile.addView(new View(m), -1, ui.dp(62));
+                              TextView name = ui.text("", 11.5f, Ui.t[2]);
+                              name.setGravity(Gravity.CENTER);
+                              name.setSingleLine();
+                              name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                              name.setPadding(0, ui.dp(5), 0, 0);
+                              tile.addView(name, -1, -2);
+                          }
+                          String[] p = shown.get(i);
+                          tile.setBackground(ui.round(Ui.t[1], 18));
+                          tile.getChildAt(0).setBackground(kit.swatch(ColorKit.value(p[1]), 13));
+                          ((TextView) tile.getChildAt(1)).setText(p[0]);
+                          return tile;
+                      }
+                  };
+                  grid.setAdapter(adapter);
+                  grid.setOnItemClickListener((a, v, i, id) -> kit.details(shown.get(i)[1], this::refresh));
+                  root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  search.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+                      public void onTextChanged(CharSequence c, int a, int b, int d) { }
+                      public void afterTextChanged(Editable x) { query = x.toString(); refresh(); }
+                  });
+                  chips();
+                  refresh();
+                  self[0] = kit.full(root, Ui.t[0]);
+              }
+
+              private void gallery() {
+                  Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                  i.setType("image/*");
+                  m.startActivityForResult(i, PICK_IMAGE);
+              }
+
+              void image(Uri uri) {
+                  try {
+                      Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(m.getContentResolver(), uri),
+                              (d, info, src) -> {
+                                  d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                                  int side = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                                  if (side > 2048) d.setTargetSampleSize((side + 2047) / 2048);
+                              });
+                      new PickScreen(kit, b, this::refresh).show();
+                  } catch (Exception e) { m.toast(e.toString()); }
+              }
+
+              private void camera() {
+                  if (m.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                      new CameraScreen(kit, this::refresh).show();
+                  else m.requestPermissions(new String[]{Manifest.permission.CAMERA}, ASK_CAMERA);
+              }
+
+              void permission(boolean granted) {
+                  if (granted) camera();
+                  else m.toast(L.t("no_camera"));
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/ProbeScreen.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.app.Dialog;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.*;
+          import android.widget.*;
+
+          /** Rasm va kamera oynalarining umumiy ko'rinishi: yuqorida rang kartasi, pastda tugmalar. */
+          abstract class ProbeScreen {
+              final ColorKit kit;
+              final MainActivity m;
+              final Ui ui;
+              private final Runnable changed;
+              private View swatch;
+              private TextView name, code;
+              private LinearLayout strip;
+              int color = 0xff808080;
+              Dialog dialog;
+
+              ProbeScreen(ColorKit kit, Runnable changed) {
+                  this.kit = kit;
+                  m = kit.m;
+                  ui = kit.ui;
+                  this.changed = changed;
+              }
+
+              private GradientDrawable glass(int radius) {
+                  GradientDrawable g = ui.round(0xcc17171a, radius);
+                  g.setStroke(Math.max(1, ui.dp(0.8f)), 0x55ffffff);
+                  return g;
+              }
+
+              TextView glassButton(String s, int back) {
+                  TextView v = ui.bold(s, 15, 0xffffffff);
+                  v.setGravity(Gravity.CENTER);
+                  GradientDrawable g = glass(26);
+                  if (back != 0) g.setColor(back);
+                  v.setBackground(g);
+                  v.setPadding(ui.dp(20), 0, ui.dp(20), 0);
+                  return v;
+              }
+
+              void setColor(int c) {
+                  color = c | 0xff000000;
+                  swatch.setBackground(kit.swatch(color, 14));
+                  name.setText(Palette.nearest(color).name);
+                  code.setText(Palette.hex(color));
+              }
+
+              private void saved() {
+                  strip.removeAllViews();
+                  for (String[] p : Saved.list(m.prefs)) {
+                      View v = new View(m);
+                      v.setBackground(kit.swatch(ColorKit.value(p[1]), 13));
+                      v.setOnClickListener(x -> kit.details(p[1], this::updated));
+                      strip.addView(v, ui.margins(ui.dp(46), ui.dp(46), 5, 0, 5, 0));
+                  }
+                  if (strip.getChildCount() == 0) strip.addView(ui.text(L.t("no_colors"), 13, 0x99ffffff));
+              }
+
+              private void updated() {
+                  saved();
+                  changed.run();
+              }
+
+              /** Asosiy mazmun ustiga karta va tugmalarni joylaydi. */
+              void open(View content, View... extra) {
+                  FrameLayout root = new FrameLayout(m);
+                  root.setBackgroundColor(0xff000000);
+                  root.addView(content, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+                  LinearLayout top = ui.column();
+                  top.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), 0);
+                  ImageView back = ui.image(R.drawable.ic_back, 0xffffffff);
+                  back.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
+                  back.setBackground(glass(22));
+                  back.setOnClickListener(x -> dialog.dismiss());
+                  top.addView(back, ui.dp(44), ui.dp(44));
+                  LinearLayout card = ui.row();
+                  card.setBackground(glass(22));
+                  card.setPadding(ui.dp(14), ui.dp(12), ui.dp(16), ui.dp(12));
+                  swatch = new View(m);
+                  card.addView(swatch, ui.dp(56), ui.dp(56));
+                  LinearLayout text = ui.column();
+                  text.setPadding(ui.dp(14), 0, 0, 0);
+                  name = ui.bold("", 19, 0xffffffff);
+                  name.setSingleLine();
+                  text.addView(name);
+                  code = ui.text("", 14, 0xccffffff);
+                  text.addView(code);
+                  card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+                  card.addView(ui.text("›", 28, 0x99ffffff));
+                  card.setOnClickListener(x -> kit.details(Palette.hex(color), this::updated));
+                  top.addView(card, ui.margins(-1, -2, 0, 10, 0, 0));
+                  root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+                  LinearLayout bottom = ui.column();
+                  bottom.setGravity(Gravity.CENTER_HORIZONTAL);
+                  LinearLayout buttons = ui.row();
+                  buttons.setGravity(Gravity.CENTER);
+                  TextView add = glassButton("+  " + L.t("add_color"), 0);
+                  add.setOnClickListener(x -> {
+                      Saved.add(m.prefs, "", Palette.hex(color));
+                      updated();
+                      m.toast(L.t("color_saved") + ": " + Palette.hex(color));
+                  });
+                  buttons.addView(add, ui.margins(-2, ui.dp(52), 5, 0, 5, 0));
+                  for (View v : extra) buttons.addView(v, ui.margins(-2, ui.dp(52), 5, 0, 5, 0));
+                  bottom.addView(buttons, -1, -2);
+                  strip = ui.row();
+                  strip.setPadding(ui.dp(10), ui.dp(12), ui.dp(10), ui.dp(12));
+                  HorizontalScrollView hs = new HorizontalScrollView(m);
+                  hs.setHorizontalScrollBarEnabled(false);
+                  hs.setBackground(glass(24));
+                  hs.addView(strip);
+                  bottom.addView(hs, ui.margins(-1, -2, 12, 14, 12, 14));
+                  root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+                  saved();
+                  setColor(color);
+                  dialog = kit.full(root, 0xff000000);
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/PickScreen.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.graphics.*;
+          import android.view.*;
+          import android.widget.TextView;
+
+          /** Rasmning istalgan nuqtasidan rang olish (lupa bilan). */
+          class PickScreen extends ProbeScreen {
+              private final Bitmap bitmap;
+
+              PickScreen(ColorKit kit, Bitmap bitmap, Runnable changed) {
+                  super(kit, changed);
+                  this.bitmap = bitmap;
+              }
+
+              void show() {
+                  TextView use = glassButton(L.t("use_color"), Ui.t[3]);
+                  use.setOnClickListener(x -> kit.insert(Palette.hex(color)));
+                  Photo photo = new Photo();
+                  color = sample(bitmap.getWidth() / 2, bitmap.getHeight() / 2);
+                  open(photo, use);
+              }
+
+              private int sample(int x, int y) {
+                  int r = 0, g = 0, b = 0, n = 0;
+                  for (int i = Math.max(0, x - 1); i <= Math.min(bitmap.getWidth() - 1, x + 1); i++)
+                      for (int j = Math.max(0, y - 1); j <= Math.min(bitmap.getHeight() - 1, y + 1); j++) {
+                          int c = bitmap.getPixel(i, j);
+                          r += Color.red(c);
+                          g += Color.green(c);
+                          b += Color.blue(c);
+                          n++;
+                      }
+                  return Color.rgb(r / n, g / n, b / n);
+              }
+
+              private class Photo extends View {
+                  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final Paint pixels = new Paint();
+                  private final RectF area = new RectF();
+                  private float px = bitmap.getWidth() / 2f, py = bitmap.getHeight() / 2f;
+                  private boolean touching;
+
+                  Photo() { super(m); }
+
+                  /** Rasm yuqori karta va pastki tugmalar orasiga joylashadi. */
+                  private void layoutImage() {
+                      float top = ui.dp(160), bottom = ui.dp(170);
+                      float w = getWidth(), h = Math.max(1, getHeight() - top - bottom);
+                      float s = Math.min(w / bitmap.getWidth(), h / bitmap.getHeight());
+                      float iw = bitmap.getWidth() * s, ih = bitmap.getHeight() * s;
+                      area.set((w - iw) / 2, top + (h - ih) / 2, (w + iw) / 2, top + (h + ih) / 2);
+                  }
+
+                  @Override public boolean onTouchEvent(MotionEvent e) {
+                      touching = e.getActionMasked() != MotionEvent.ACTION_UP
+                              && e.getActionMasked() != MotionEvent.ACTION_CANCEL;
+                      layoutImage();
+                      px = Math.max(0, Math.min(bitmap.getWidth() - 1, (e.getX() - area.left) * bitmap.getWidth() / area.width()));
+                      py = Math.max(0, Math.min(bitmap.getHeight() - 1, (e.getY() - area.top) * bitmap.getHeight() / area.height()));
+                      setColor(sample((int) px, (int) py));
+                      invalidate();
+                      return true;
+                  }
+
+                  private void ring(Canvas c, float x, float y, float r) {
+                      paint.setStyle(Paint.Style.STROKE);
+                      paint.setStrokeWidth(ui.dp(5));
+                      paint.setColor(0x66000000);
+                      c.drawCircle(x, y, r, paint);
+                      paint.setStrokeWidth(ui.dp(3));
+                      paint.setColor(0xffffffff);
+                      c.drawCircle(x, y, r, paint);
+                  }
+
+                  @Override protected void onDraw(Canvas c) {
+                      layoutImage();
+                      c.drawBitmap(bitmap, null, area, paint);
+                      float x = area.left + px * area.width() / bitmap.getWidth();
+                      float y = area.top + py * area.height() / bitmap.getHeight();
+                      paint.setStyle(Paint.Style.FILL);
+                      paint.setColor(color);
+                      c.drawCircle(x, y, ui.dp(15), paint);
+                      ring(c, x, y, ui.dp(16));
+                      if (!touching) return;
+                      // barmoq ustidagi lupa
+                      float r = ui.dp(58), ly = y - ui.dp(100) < r ? y + ui.dp(100) : y - ui.dp(100);
+                      float lx = Math.max(r, Math.min(getWidth() - r, x));
+                      Path clip = new Path();
+                      clip.addCircle(lx, ly, r, Path.Direction.CW);
+                      c.save();
+                      c.clipPath(clip);
+                      c.drawColor(0xff000000);
+                      int half = 6, cx = (int) px, cy = (int) py;
+                      float cell = 2 * r / (2 * half + 1);
+                      for (int i = -half; i <= half; i++)
+                          for (int j = -half; j <= half; j++) {
+                              int bx = cx + i, by = cy + j;
+                              if (bx < 0 || by < 0 || bx >= bitmap.getWidth() || by >= bitmap.getHeight()) continue;
+                              pixels.setColor(bitmap.getPixel(bx, by));
+                              float l = lx - r + (i + half) * cell, t = ly - r + (j + half) * cell;
+                              c.drawRect(l, t, l + cell + 1, t + cell + 1, pixels);
+                          }
+                      c.restore();
+                      ring(c, lx, ly, r);
+                      paint.setStrokeWidth(ui.dp(1.5f));
+                      c.drawRect(lx - cell / 2, ly - cell / 2, lx + cell / 2, ly + cell / 2, paint);
+                  }
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/CameraScreen.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.annotation.SuppressLint;
+          import android.content.Context;
+          import android.graphics.*;
+          import android.hardware.camera2.*;
+          import android.hardware.camera2.params.StreamConfigurationMap;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.util.Size;
+          import android.view.*;
+          import android.widget.FrameLayout;
+          import android.widget.TextView;
+          import java.util.Collections;
+
+          /** Kameradan jonli rang aniqlash; "Suratga olish" kadrni rasm oynasida ochadi. */
+          class CameraScreen extends ProbeScreen implements TextureView.SurfaceTextureListener {
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private final Runnable changed;
+              private TextureView view;
+              private CameraDevice camera;
+              private Size size;
+              private boolean closed, opening;
+
+              CameraScreen(ColorKit kit, Runnable changed) {
+                  super(kit, changed);
+                  this.changed = changed;
+              }
+
+              private final Runnable tick = new Runnable() {
+                  @Override public void run() {
+                      if (closed) return;
+                      if (camera != null && view.isAvailable() && view.getWidth() > 16) {
+                          Bitmap b = view.getBitmap(view.getWidth() / 8, view.getHeight() / 8);
+                          if (b != null) {
+                              int r = 0, g = 0, bl = 0, cx = b.getWidth() / 2, cy = b.getHeight() / 2;
+                              for (int i = -1; i <= 1; i++)
+                                  for (int j = -1; j <= 1; j++) {
+                                      int c = b.getPixel(cx + i, cy + j);
+                                      r += Color.red(c);
+                                      g += Color.green(c);
+                                      bl += Color.blue(c);
+                                  }
+                              b.recycle();
+                              setColor(Color.rgb(r / 9, g / 9, bl / 9));
+                          }
+                      }
+                      handler.postDelayed(this, 150);
+                  }
+              };
+
+              void show() {
+                  view = new TextureView(m);
+                  view.setSurfaceTextureListener(this);
+                  FrameLayout stage = new FrameLayout(m);
+                  stage.addView(view, -1, -1);
+                  stage.addView(new Target(), -1, -1);
+                  TextView shot = glassButton(L.t("take_photo"), Ui.t[3]);
+                  shot.setOnClickListener(x -> capture());
+                  open(stage, shot);
+                  dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  dialog.setOnDismissListener(d -> {
+                      closed = true;
+                      handler.removeCallbacks(tick);
+                      close();
+                  });
+                  handler.post(tick);
+              }
+
+              private int rotation() { return m.getWindowManager().getDefaultDisplay().getRotation(); }
+
+              private void capture() {
+                  if (camera == null || size == null) return;
+                  int rotation = rotation();
+                  boolean side = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270;
+                  Bitmap b = view.getBitmap(size.getHeight(), size.getWidth());
+                  if (b == null) return;
+                  if (side || rotation == Surface.ROTATION_180) {
+                      Matrix turn = new Matrix();
+                      turn.postRotate(rotation == Surface.ROTATION_90 ? -90 : rotation == Surface.ROTATION_270 ? 90 : 180);
+                      b = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), turn, true);
+                  }
+                  Bitmap frame = b;
+                  dialog.dismiss();
+                  new PickScreen(kit, frame, changed).show();
+              }
+
+              @SuppressLint("MissingPermission")
+              private void start() {
+                  if (closed || opening || camera != null) return;
+                  try {
+                      CameraManager manager = (CameraManager) m.getSystemService(Context.CAMERA_SERVICE);
+                      String id = null;
+                      for (String c : manager.getCameraIdList()) {
+                          Integer facing = manager.getCameraCharacteristics(c).get(CameraCharacteristics.LENS_FACING);
+                          if (id == null) id = c;
+                          if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) { id = c; break; }
+                      }
+                      if (id == null) { m.toast(L.t("no_camera")); return; }
+                      StreamConfigurationMap map = manager.getCameraCharacteristics(id)
+                              .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                      for (Size s : map.getOutputSizes(SurfaceTexture.class))
+                          if (s.getWidth() <= 1920 && s.getWidth() * 3 == s.getHeight() * 4
+                                  && (size == null || s.getWidth() > size.getWidth())) size = s;
+                      if (size == null) size = map.getOutputSizes(SurfaceTexture.class)[0];
+                      opening = true;
+                      manager.openCamera(id, new CameraDevice.StateCallback() {
+                          @Override public void onOpened(CameraDevice d) {
+                              opening = false;
+                              if (closed) { d.close(); return; }
+                              camera = d;
+                              preview();
+                          }
+                          @Override public void onDisconnected(CameraDevice d) { opening = false; close(); }
+                          @Override public void onError(CameraDevice d, int error) {
+                              opening = false;
+                              d.close();
+                              camera = null;
+                              m.toast(L.t("no_camera") + " (" + error + ")");
+                          }
+                      }, handler);
+                  } catch (Exception e) {
+                      opening = false;
+                      m.toast(e.toString());
+                  }
+              }
+
+              @SuppressWarnings("deprecation")
+              private void preview() {
+                  try {
+                      SurfaceTexture texture = view.getSurfaceTexture();
+                      if (texture == null) return;
+                      texture.setDefaultBufferSize(size.getWidth(), size.getHeight());
+                      transform(view.getWidth(), view.getHeight());
+                      Surface surface = new Surface(texture);
+                      CaptureRequest.Builder request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                      request.addTarget(surface);
+                      request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                      CameraDevice owner = camera;
+                      camera.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
+                          @Override public void onConfigured(CameraCaptureSession session) {
+                              if (camera != owner) return;
+                              try { session.setRepeatingRequest(request.build(), null, handler); }
+                              catch (Exception e) { m.toast(e.toString()); }
+                          }
+                          @Override public void onConfigureFailed(CameraCaptureSession session) { m.toast(L.t("no_camera")); }
+                      }, handler);
+                  } catch (Exception e) { m.toast(e.toString()); }
+              }
+
+              /** Kadr cho'zilmasdan butun ekranni to'ldiradi. */
+              private void transform(int w, int h) {
+                  if (size == null || w == 0 || h == 0) return;
+                  float pw = size.getWidth(), ph = size.getHeight(), cx = w / 2f, cy = h / 2f;
+                  int rotation = rotation();
+                  Matrix matrix = new Matrix();
+                  if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+                      RectF screen = new RectF(0, 0, w, h), buffer = new RectF(0, 0, ph, pw);
+                      buffer.offset(cx - buffer.centerX(), cy - buffer.centerY());
+                      matrix.setRectToRect(screen, buffer, Matrix.ScaleToFit.FILL);
+                      float s = Math.max(h / ph, w / pw);
+                      matrix.postScale(s, s, cx, cy);
+                      matrix.postRotate(90 * (rotation - 2), cx, cy);
+                  } else {
+                      float s = Math.max(w / ph, h / pw);
+                      matrix.setScale(ph * s / w, pw * s / h, cx, cy);
+                      if (rotation == Surface.ROTATION_180) matrix.postRotate(180, cx, cy);
+                  }
+                  view.setTransform(matrix);
+              }
+
+              private void close() {
+                  if (camera != null) camera.close();
+                  camera = null;
+              }
+
+              @Override public void onSurfaceTextureAvailable(SurfaceTexture s, int w, int h) { start(); }
+
+              @Override public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) { transform(w, h); }
+
+              @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
+                  close();
+                  return true;
+              }
+
+              @Override public void onSurfaceTextureUpdated(SurfaceTexture s) { }
+
+              /** Markazdagi nishon. */
+              private class Target extends View {
+                  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                  Target() { super(m); }
+
+                  @Override protected void onDraw(Canvas c) {
+                      float x = getWidth() / 2f, y = getHeight() / 2f, u = ui.dp(1);
+                      paint.setStyle(Paint.Style.STROKE);
+                      paint.setStrokeWidth(3 * u);
+                      paint.setColor(0xffffffff);
+                      paint.setShadowLayer(4 * u, 0, 0, 0x88000000);
+                      c.drawCircle(x, y, 44 * u, paint);
+                      c.drawCircle(x, y, 26 * u, paint);
+                      for (int i = 0; i < 4; i++) {
+                          c.drawLine(x, y - 33 * u, x, y - 19 * u, paint);
+                          c.rotate(90, x, y);
+                      }
+                  }
+              }
+          }
+          END_OF_FILE
       - name: APK yig'ish
         run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
