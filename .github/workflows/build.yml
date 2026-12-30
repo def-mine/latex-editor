@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 23
-                  versionName '0.23'
+                  versionCode 24
+                  versionName '0.24'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -672,6 +672,7 @@ jobs:
                   a("lv_letters", "Nomda faqat lotin harflari bo‘lsin", "Use Latin letters only", "Только латинские буквы");
                   a("lv_ok", "Saqlab qo‘yildi", "Saved", "Сохранено");
                   a("lv_need", "Avval lavhaga nom bering", "Name the box first", "Сначала назовите блок");
+                  a("lv_shadow", "Soya", "Shadow", "Тень");
                   a("lv_name", "Lavha nomi", "Box name", "Имя блока");
                   a("lv_save", "Saqlab qo‘yish", "Save", "Сохранить");
                   a("lv_project", "Proyektga qo‘shish", "Add to project", "Добавить в проект");
@@ -685,9 +686,9 @@ jobs:
                   a("st0", "Klassik", "Header", "Шапка");
                   a("st1", "Chiziqli", "Accent bar", "Полоса");
                   a("st2", "Yorliqli", "Label", "Ярлык");
-                  a("st3", "Soyali", "Shadow", "С тенью");
+                  a("st3", "Mayin", "Fade", "Мягкий");
                   a("st4", "Hajmli", "Raised", "Объёмный");
-                  a("st5", "Lenta", "Ribbon", "Лента");
+                  a("st5", "Qavsli", "Corners", "Уголки");
                   a("heading", "Sarlavha", "Title", "Заголовок");
                   a("show_title", "Sarlavhani ko‘rsatish", "Show title", "Показать заголовок");
                   a("title_hint", "Sarlavha", "Title", "Заголовок");
@@ -2898,18 +2899,18 @@ jobs:
                   float width(String s, boolean bold);
               }
 
-              static final int HEADER = 0, BAR = 1, PILL = 2, SHADOW = 3, BEVEL = 4, RIBBON = 5;
+              static final int HEADER = 0, BAR = 1, PILL = 2, SHADOW = 3, BEVEL = 4, CORNER = 5;
               /** rule: 0.1 pt birlikda; bar: pt. */
               int rule = 8, bar = 40;
               /** rule va bar tanlangan birlikning 0.1 ulushida. */
               boolean ruleMm = false, barMm = false;
 
-              float rulePt() { return rule / 10f * (ruleMm ? 2.8453f : 1); }
+              float rulePt() { return style == BAR || style == SHADOW ? 0 : rule / 10f * (ruleMm ? 2.8453f : 1); }
 
               float barPt() { return bar / 10f * (barMm ? 2.8453f : 1); }
 
               String head() { return title.trim().isEmpty() ? "Sarlavha" : title; }
-              boolean grad = false;
+              boolean grad = false, shadow = false;
 
               /** 12 sm: ilovadagi PNG rejimi matn kengligi. */
               static final float W = 341.4f;
@@ -2965,12 +2966,12 @@ jobs:
                   return with == null ? e : e + "!" + with;
               }
 
-                  private boolean solidTitle() { return style != BAR; }
+                  private boolean solidTitle() { return style != BAR && style != CORNER; }
               boolean gradable() { return titled && (style == HEADER || style == PILL || style == SHADOW || style == BEVEL); }
 
               void preset(int n) {
                   style = n;
-                  rule = new int[]{8, 0, 10, 0, 28, 6}[n];
+                  rule = new int[]{8, 0, 10, 0, 28, 16}[n];
                   ruleMm = false;
               }
 
@@ -2980,7 +2981,7 @@ jobs:
               }
 
               private String frameExpr() {
-                  return style == BEVEL ? mix(accent, 50, "black") : style == RIBBON ? "black!50" : tex(accent);
+                  return style == BEVEL ? mix(accent, 50, "black") : style == CORNER ? "black!50" : tex(accent);
               }
 
               private String lowExpr() { return mix(accent, 50, "black!20"); }
@@ -3001,7 +3002,7 @@ jobs:
 
               int shownInk() { return shade(inkExpr()); }
 
-              private float arc() { return !round || style == BEVEL ? 0 : mm ? radius * 2.8453f : radius; }
+              private float arc() { return !round || style == BEVEL || style == CORNER ? 0 : mm ? radius * 2.8453f : radius; }
 
               private static String num(float f) {
                   return f == Math.round(f) ? String.valueOf(Math.round(f)) : String.valueOf(Math.round(f * 100) / 100f);
@@ -3012,14 +3013,24 @@ jobs:
                   String options(String head) {
                   float bw = rulePt(), r = arc();
                   StringBuilder o = new StringBuilder("enhanced,\n  boxsep=0pt, left=12pt, right=12pt, bottom=8pt, top=")
-                          .append(titled && (style == PILL || style == RIBBON) ? "15pt" : titled && style == BAR ? "2pt" : "8pt");
-                  if (rule == 0) o.append(",\n  frame hidden, boxrule=0pt");
+                          .append(titled && style == PILL ? "15pt" : titled && !solidTitle() ? "2pt" : "8pt");
+                  if (style == SHADOW) o.append(",\n  boxrule=0pt, colframe=").append(tex(accent));
+                  else if (style == CORNER || rule == 0 || style == BAR) o.append(",\n  frame hidden, boxrule=0pt");
                   else o.append(",\n  boxrule=").append(num(bw)).append("pt, colframe=").append(frameExpr());
                   o.append(r > 0 ? ", arc=" + num(Math.max(0, r - bw)) + "pt, outer arc=" + num(r) + "pt" : ", sharp corners");
                   o.append(",\n  colback=").append(backExpr());
-                  if (style == SHADOW)
-                      o.append(",\n  drop fuzzy shadow, interior style={top color=").append(backExpr())
-                              .append(", bottom color=").append(lowExpr()).append("}");
+                  if (shadow) o.append(",\n  drop fuzzy shadow");
+                  if (style == SHADOW) {
+            o.append(",\n  interior style={top color=").append(backExpr()).append(", bottom color=").append(lowExpr()).append("}");
+            if (titled)
+                o.append(",\n  underlay={\\begin{tcbclipinterior}\\shade[top color=").append(mix(accent, grad ? 70 : 100, null))
+                        .append(", bottom color=").append(backExpr())
+                        .append("] (interior.north west) rectangle ([yshift=-8pt]interior.north east);\\end{tcbclipinterior}}");
+                  }
+                  if (style == CORNER && rule > 0)
+            o.append(",\n  overlay={\\begin{tcbclipframe}\\draw[").append(tex(accent)).append(", line width=")
+                    .append(num(2 * rulePt())).append("pt] ([yshift=-18pt]frame.north west) -- (frame.north west) -- ([xshift=18pt]frame.north west)")
+                    .append(" ([yshift=18pt]frame.south east) -- (frame.south east) -- ([xshift=-18pt]frame.south east);\\end{tcbclipframe}}");
                   if (style == BEVEL && rule > 0)
                       o.append(",\n  underlay={\\tcbvignette{size=").append(num(bw)).append("pt, inside node=frame, raised color=")
                               .append(frameExpr()).append("}}");
@@ -3039,19 +3050,8 @@ jobs:
                               .append(a).append(", colframe=").append(tex(accent)).append(", colback=").append(tex(accent));
                       if (grad) o.append(", interior style={").append(colors).append("}");
                       o.append("}");
-                  } else if (style == RIBBON) {
-                      o.append(", colbacktitle=").append(tex(accent)).append(",\n  attach boxed title to top ").append(side)
-                              .append("={").append(align == 0 ? "xshift=1cm, " : align == 2 ? "xshift=-1cm, " : "")
-                              .append("yshift*=1mm-\\tcboxedtitleheight},\n  varwidth boxed title*=-3cm,\n")
-                              .append("  boxed title style={interior engine=empty, frame code={\n")
-                              .append("    \\path[fill=tcbcolback!30!black] ([yshift=-1mm,xshift=-1mm]frame.north west) arc[start angle=0,end angle=180,radius=1mm]\n")
-                              .append("      ([yshift=-1mm,xshift=1mm]frame.north east) arc[start angle=180,end angle=0,radius=1mm];\n")
-                              .append("    \\path[left color=tcbcolback!60!black, right color=tcbcolback!60!black, middle color=tcbcolback!80!black]\n")
-                              .append("      ([xshift=-2mm]frame.north west) -- ([xshift=2mm]frame.north east)\n")
-                              .append("      [rounded corners=1mm]-- ([xshift=1mm,yshift=-1mm]frame.north east) -- (frame.south east)\n")
-                              .append("      -- (frame.south west) -- ([xshift=-1mm,yshift=-1mm]frame.north west) [sharp corners]-- cycle;}}");
                   } else {
-                      boolean bare = style == BAR;
+            boolean bare = !solidTitle();
                       o.append(", halign title=").append(new String[]{"flush left", "center", "flush right"}[align])
                               .append(",\n  toptitle=").append(bare ? "7pt" : "5pt").append(", bottomtitle=")
                               .append(bare ? "0pt" : "5pt").append(", titlerule=0pt, colbacktitle=")
@@ -3083,7 +3083,7 @@ jobs:
 
               String pack() {
                   return style + "," + align + "," + radius + "," + (round ? 1 : 0) + "," + (titled ? 1 : 0) + "," + (mm ? 1 : 0)
-                          + "," + rule + "," + bar + "," + (grad ? 1 : 0) + "," + (ruleMm ? 1 : 0) + "," + (barMm ? 1 : 0) + "\t" + accent + "\t" + (back == null ? "-" : back)
+                          + "," + rule + "," + bar + "," + (grad ? 1 : 0) + "," + (ruleMm ? 1 : 0) + "," + (barMm ? 1 : 0) + "," + (shadow ? 1 : 0) + "\t" + accent + "\t" + (back == null ? "-" : back)
                           + "\t" + (ink == null ? "-" : ink) + "\t" + title.replaceAll("[\t\n]", " ");
               }
 
@@ -3101,6 +3101,7 @@ jobs:
                   b.ruleMm = n.length > 9 && n[9].equals("1");
                   b.barMm = n.length > 10 && n[10].equals("1");
                   b.grad = n[8].equals("1");
+                  b.shadow = n.length > 11 ? n[11].equals("1") : b.style == SHADOW;
                   b.accent = p[1];
                   b.back = p[2].equals("-") ? null : p[2];
                   b.ink = p[3].equals("-") ? null : p[3];
@@ -3118,20 +3119,20 @@ jobs:
 
               /** Lavhani (0, y) dan chizadi va balandligini qaytaradi. measure bo'lsa faqat o'lchaydi. */
               float draw(Pen p, float y, String text, boolean measure) {
-                  float bp = barPt(), bw = rulePt(), r = arc(), inner = Math.max(0, r - bw);
+                  float bp = barPt(), lw = rulePt(), bw = style == CORNER ? 0 : lw, r = arc(), inner = Math.max(0, r - bw);
                   int acc = shade(tex(accent)), bg = shade(backExpr()), fg = shade(inkExpr());
-                  boolean pill = titled && style == PILL, lenta = titled && style == RIBBON, attached = titled && !pill && !lenta;
-                  boolean bare = style == BAR;
+                  boolean pill = titled && style == PILL, attached = titled && !pill;
+                  boolean bare = !solidTitle();
                   float tt = bare ? 7 : 5, bt = bare ? 0 : 5;
                   java.util.List<String> lines = attached ? wrap(p, head(), w - 2 * bw - 2 * PAD) : null;
                   float head = attached ? tt + lines.size() * LH + bt : 0;
-                  float top = pill || lenta ? 15 : attached && bare ? 2 : 8;
-                  float over = pill ? (LH + 6) / 2 : lenta ? 3 : 0;
+                  float top = pill ? 15 : attached && bare ? 2 : 8;
+                  float over = pill ? (LH + 6) / 2 : 0;
                   float h = bw + head + top + LH + 8 + bw, by = y + over;
                   if (measure) return h + over;
 
-                  int frame = rule == 0 ? bg : shade(frameExpr());
-                  p.rect(0, by, w, h, corners(r), frame, frame, style == SHADOW);
+                  int frame = bw == 0 ? bg : shade(frameExpr());
+                  p.rect(0, by, w, h, corners(r), frame, frame, shadow);
                   float iy = by + bw + head, ih = h - 2 * bw - head, tl = attached ? 0 : inner;
                   float[] low = {tl, tl, inner, inner};
                   if (style == SHADOW) p.fade(bw, iy, w - 2 * bw, ih, low, bg, shade(lowExpr()));
@@ -3146,6 +3147,14 @@ jobs:
                           base += LH;
                       }
                   }
+                  if (style == SHADOW && titled)
+            p.fade(bw, iy, w - 2 * bw, 8, corners(0), grad ? shade(mix(accent, 70, null)) : acc, bg & 0xffffff);
+                  if (style == CORNER && lw > 0) {
+            p.rect(0, by, 18, lw, corners(0), acc, acc, false);
+            p.rect(0, by, lw, 18, corners(0), acc, acc, false);
+            p.rect(w - 18, by + h - lw, 18, lw, corners(0), acc, acc, false);
+            p.rect(w - lw, by + h - 18, lw, 18, corners(0), acc, acc, false);
+                  }
                   if (style == BAR && bar > 0) {
                       if (r <= bp) p.rect(0, by, bp, h, new float[]{r, 0, 0, r}, acc, acc, false);
                       else clipBar(p, by, h, Math.min(r, h / 2), acc);
@@ -3158,19 +3167,11 @@ jobs:
                       p.poly(0x33000000, w, by, w, b, w - bw, b - bw, w - bw, by + bw);
                   }
                   p.text(text, bw + PAD, iy + top + ASC, 0xff000000, false);
-                  if (pill || lenta) {
-                      float pw = p.width(head(), true) + (lenta ? 28 : 20), ph = LH + 6;
-                      float side = lenta ? 28 : 10;
-                      float x = align == 0 ? bw + side : align == 1 ? (w - pw) / 2 : w - bw - side - pw;
-                      if (pill) p.rect(x, y, pw, ph, corners(Math.min(Math.min(r, 10), ph / 2)), left, right, false);
-                      else {
-                          int dark = shade(mix(accent, 30, "black")), mid = shade(mix(accent, 80, "black"));
-                          p.rect(x - 6, by - 3, 6, 6, corners(3), dark, dark, false);
-                          p.rect(x + pw, by - 3, 6, 6, corners(3), dark, dark, false);
-                          p.poly(mid, x - 6, by, x + pw + 6, by, x + pw + 3, by + 3, x + pw, y + ph + 2,
-                                  x, y + ph + 2, x - 3, by + 3);
-                      }
-                      p.text(head(), x + (lenta ? 14 : 10), y + (lenta ? 5 : 3) + ASC, fg, true);
+                  if (pill) {
+            float pw = p.width(head(), true) + 20, ph = LH + 6;
+            float x = align == 0 ? bw + 10 : align == 1 ? (w - pw) / 2 : w - bw - 10 - pw;
+            p.rect(x, y, pw, ph, corners(Math.min(Math.min(r, 10), ph / 2)), left, right, false);
+            p.text(head(), x + 10, y + 3 + ASC, fg, true);
                   }
                   return h + over;
               }
@@ -3646,6 +3647,8 @@ jobs:
                   s.back = box.back;
                   s.ink = box.ink;
                   s.round = box.round;
+                  s.titled = box.titled;
+                  s.shadow = box.shadow;
                   s.radius = box.radius;
                   s.mm = box.mm;
                   if (s.style == box.style) { s.rule = box.rule; s.bar = box.bar; s.ruleMm = box.ruleMm; s.barMm = box.barMm; s.grad = box.grad; }
@@ -3822,7 +3825,7 @@ jobs:
               private void packages(Lavha b) {
                   m.need("tcolorbox");
                   if (b.style == Lavha.BEVEL) preamble("\\tcbuselibrary{vignette}\n");
-                  if (b.style == Lavha.RIBBON) m.need("varwidth");
+                  if (b.style == Lavha.CORNER) m.need("varwidth");
               }
 
               private void insert(String code, int cursor) {
@@ -3917,10 +3920,10 @@ jobs:
 
           private void fill() {
                   options.removeAllViews();
-                  options.addView(header(L.t("style")));
+                  options.addView(new View(m), -1, ui.dp(12));
                   options.addView(styles());
 
-                  options.addView(header(L.t("heading")));
+                  options.addView(new View(m), -1, ui.dp(12));
                   LinearLayout head = card();
                   head.addView(toggle(L.t("show_title"), box.titled, () -> box.titled = !box.titled));
                   if (box.titled) {
@@ -3935,7 +3938,7 @@ jobs:
                   options.addView(head);
                   if (box.titled) options.addView(alignment(), ui.margins(-1, -2, 0, 8, 0, 0));
 
-                  options.addView(header(L.t("colors")));
+                  options.addView(new View(m), -1, ui.dp(12));
                   LinearLayout colors = card();
                   colors.addView(colorRow(L.t("main_color"), box.accent, Lavha.color(box.accent), false,
                           c -> box.accent = c));
@@ -3948,29 +3951,31 @@ jobs:
                   }
                   options.addView(colors);
 
-                  if (box.style != Lavha.BEVEL) {
-              options.addView(header(L.t("corners")));
                   LinearLayout corners = card();
+              if (box.style != Lavha.BEVEL && box.style != Lavha.CORNER) {
                   corners.addView(toggle(L.t("round"), box.round, () -> box.round = !box.round));
                   if (box.round) {
                       corners.addView(ui.line());
                       corners.addView(radius());
                   }
-                      options.addView(corners);
+                  corners.addView(ui.line());
               }
+              corners.addView(toggle(L.t("lv_shadow"), box.shadow, () -> box.shadow = !box.shadow));
+              options.addView(corners);
 
-              options.addView(header(L.t("lines")));
+              if (box.style != Lavha.SHADOW) {
+              options.addView(new View(m), -1, ui.dp(12));
               LinearLayout lines = card();
-              lines.addView(step(L.t("rule_w"), box.rule, box.ruleMm, box.ruleMm ? 15 : 40, box.ruleMm ? 1 : 2,
+              if (box.style != Lavha.BAR) lines.addView(step(L.t("rule_w"), box.rule, box.ruleMm, box.ruleMm ? 15 : 40, box.ruleMm ? 1 : 2,
                       v -> box.rule = v, u -> box.ruleMm = u));
               if (box.style == Lavha.BAR) {
-                  lines.addView(ui.line());
-                  lines.addView(step(L.t("bar_w"), box.bar, box.barMm, box.barMm ? 60 : 160, box.barMm ? 5 : 10,
+                                    lines.addView(step(L.t("bar_w"), box.bar, box.barMm, box.barMm ? 60 : 160, box.barMm ? 5 : 10,
                           v -> box.bar = v, u -> box.barMm = u));
               }
               options.addView(lines);
+              }
 
-              options.addView(header(L.t("lv_name")));
+              options.addView(new View(m), -1, ui.dp(12));
               LinearLayout save = card();
               if (name.getParent() != null) ((ViewGroup) name.getParent()).removeView(name);
               save.addView(name);
