@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 24
-                  versionName '0.24'
+                  versionCode 25
+                  versionName '0.25'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -3023,9 +3023,9 @@ jobs:
                   if (style == SHADOW) {
             o.append(",\n  interior style={top color=").append(backExpr()).append(", bottom color=").append(lowExpr()).append("}");
             if (titled)
-                o.append(",\n  underlay={\\begin{tcbclipinterior}\\shade[top color=").append(mix(accent, grad ? 70 : 100, null))
+                o.append(",\n  underlay={\\begin{tcbclipframe}\\shade[top color=").append(mix(accent, grad ? 70 : 100, null))
                         .append(", bottom color=").append(backExpr())
-                        .append("] (interior.north west) rectangle ([yshift=-8pt]interior.north east);\\end{tcbclipinterior}}");
+                        .append("] ([yshift=3pt]interior.north west) rectangle ([yshift=-5pt]interior.north east);\\end{tcbclipframe}}");
                   }
                   if (style == CORNER && rule > 0)
             o.append(",\n  overlay={\\begin{tcbclipframe}\\draw[").append(tex(accent)).append(", line width=")
@@ -3148,7 +3148,7 @@ jobs:
                       }
                   }
                   if (style == SHADOW && titled)
-            p.fade(bw, iy, w - 2 * bw, 8, corners(0), grad ? shade(mix(accent, 70, null)) : acc, bg & 0xffffff);
+            p.fade(bw, iy - 3, w - 2 * bw, 8, corners(0), grad ? shade(mix(accent, 70, null)) : acc, bg & 0xffffff);
                   if (style == CORNER && lw > 0) {
             p.rect(0, by, 18, lw, corners(0), acc, acc, false);
             p.rect(0, by, lw, 18, corners(0), acc, acc, false);
