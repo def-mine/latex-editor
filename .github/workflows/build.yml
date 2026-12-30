@@ -503,6 +503,14 @@ jobs:
               private boolean pairing;
               /** Qator raqami eslab qolingan joy: markAt gacha markN - 1 ta qator bor. */
               private int markAt, markN = 1;
+              /** Har o'zgarishda oshadi: eskirgan qidiruv natijasi ishlatilmasin. */
+              int version;
+              /** Qidiruv oralig'i: matn o'zgarganda birga suriladi. */
+              int scopeFrom, scopeTo;
+              private java.util.List<Find.Hit> hits;
+              private int hit;
+              private final Path shape = new Path();
+              private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
               private final android.graphics.Rect seen = new android.graphics.Rect();
               private final android.view.ViewTreeObserver.OnScrollChangedListener scrolled = () -> later(60);
 
@@ -534,6 +542,11 @@ jobs:
                           if (a < markAt) { markAt = 0; markN = 1; }
                       }
                       public void onTextChanged(CharSequence s, int a, int b, int c) {
+                          version++;
+                          hits = null;
+                          if (a + b <= scopeFrom && a < scopeFrom) scopeFrom += c - b;
+                          if (a + b <= scopeTo) scopeTo += c - b;
+                          else if (a < scopeTo) scopeTo = Math.max(scopeFrom, a + c);
                           if (!replaying) record(a, removed, s.subSequence(a, a + c).toString());
                           typedAt = !replaying && !pairing && c == b + 1 && s.subSequence(a, a + b).toString().equals(removed) ? a + b : -1;
                       }
@@ -629,6 +642,30 @@ jobs:
                   (back ? redo : undo).push(o);
               }
 
+              void scope(int from, int to) { scopeFrom = from; scopeTo = to; }
+
+              /** Topilgan joylarni ko'rsatadi; at - hozirgisi. */
+              void mark(java.util.List<Find.Hit> all, int at) {
+                  hits = all;
+                  hit = at;
+                  invalidate();
+              }
+
+              private void drawHits(Canvas c, Layout l, int from, int to) {
+                  if (hits == null) return;
+                  c.save();
+                  c.translate(getPaddingLeft(), getExtendedPaddingTop());
+                  for (int i = 0; i < hits.size(); i++) {
+                      Find.Hit h = hits.get(i);
+                      if (h.to < from) continue;
+                      if (h.from > to || h.to > length()) break;
+                      l.getSelectionPath(h.from, h.to, shape);
+                      glow.setColor(i == hit ? 0x99ff9f0a : 0x40ff9f0a);
+                      c.drawPath(shape, glow);
+                  }
+                  c.restore();
+              }
+
               /** Matn qo'yadi, kursorni caret o'rniga olib boradi. */
               void insert(int from, int to, String s, int caret) {
                   pairing = true;   // tayyor kodga qavs qo'shilmaydi
@@ -674,6 +711,7 @@ jobs:
                       for (int k = markAt; k > e; k--) if (s.charAt(k - 1) == '\n') n--;
                       markAt = e;
                       markN = n;
+                      drawHits(c, l, e, l.getLineEnd(last));
                       for (int i = first; i <= last; i++) {
                           int start = l.getLineStart(i);
                           if (start == 0 || s.charAt(start - 1) == '\n')
@@ -702,6 +740,31 @@ jobs:
               static String t(String k) { return M.containsKey(k) ? M.get(k)[lang] : k; }
 
               static {
+                      a("a_search", "Qidirish", "Find", "Найти");
+                      a("a_up", "Oldingisi", "Previous", "Предыдущее");
+                      a("a_down", "Keyingisi", "Next", "Следующее");
+                      a("a_close", "Yopish", "Close", "Закрыть");
+                      a("find", "Qidirish va almashtirish", "Find and replace", "Найти и заменить");
+                      a("find_what", "Qidirish", "Find", "Найти");
+                      a("find_with", "Nimaga almashtiriladi", "Replace with", "Заменить на");
+                      a("find_case", "Katta-kichik harfni farqlash", "Match case", "Учитывать регистр");
+                      a("find_word", "Butun so‘z", "Whole word", "Слово целиком");
+                      a("find_regex", "Regular ifoda", "Regular expression", "Регулярное выражение");
+                      a("find_scope", "Belgilangan joyda", "In selection", "В выделенном");
+                      a("find_bad", "Ifoda xato", "Bad expression", "Ошибка");
+                      a("find_one", "Almashtirish", "Replace", "Заменить");
+                      a("find_all", "Hammasini almashtirish", "Replace all", "Заменить все");
+                      a("find_sure", "ta joy almashtirilsinmi?", "matches will be replaced. Continue?", "совпад. будет заменено. Продолжить?");
+                      a("find_done", "Almashtirildi", "Replaced", "Заменено");
+                      a("find_places", "ta joy", "matches", "совпад.");
+                      a("go_page", "Sahifaga o‘tish", "Go to page", "Перейти к странице");
+                      a("go", "O‘tish", "Go", "Перейти");
+                      a("sure_over", "Yuklamalarda shu nomli boshqa fayl bor. Ustiga yozilsinmi?", "Another file with this name is in Downloads. Overwrite it?",
+                              "В загрузках есть другой файл с этим именем. Заменить его?");
+                      a("over", "Ustiga yozish", "Overwrite", "Заменить");
+                      a("sure_color", "Saqlangan ranglardan o‘chirilsinmi?", "Remove from saved colors?", "Удалить из сохранённых цветов?");
+                      a("discard", "O‘zgarishlar tashlansinmi?", "Discard changes?", "Отменить изменения?");
+                      a("discard_text", "Kiritganlaringiz saqlanmaydi.", "What you entered will not be saved.", "Введённое не сохранится.");
                       a("diag", "Diagnostika", "Diagnostics", "Диагностика");
                       a("d_errors", "Xatolar", "Errors", "Ошибки");
                       a("d_warnings", "Ogohlantirishlar", "Warnings", "Предупреждения");
@@ -911,6 +974,7 @@ jobs:
               /** Hozirgi natijaga tegishli server so'rovlari. */
               Server.Call call = new Server.Call();
               ScrollView pane;
+              FindBar finder;
               Splash splash;
               static final float RATIO = 1020f / 401;
 
@@ -1064,6 +1128,7 @@ jobs:
               public void onBackPressed() {
                   if (result) { stop(); result = false; if (drawer != null) show(drawer); else home(); }
                   else if (drawer != null && drawer.isOpen()) drawer.open(false);
+                  else if (project != null && finder != null && finder.isOpen()) finder.close();
                   else if (project != null) leave(this::close);
                   else finish();
               }
@@ -1073,7 +1138,7 @@ jobs:
               /** Fayl saqlansa davom etadi; saqlanmasa matn bilan qolish yoki tashlab ketishni so'raydi. */
               void leave(Runnable next) {
                   if (save()) next.run();
-                  else ui.alert(L.t("unsaved"), L.t("unsaved_text"), null, L.t("cancel"), L.t("leave"), 0xffff453a, x -> {
+                  else ui.danger(L.t("unsaved"), L.t("unsaved_text"), L.t("leave"), () -> {
                       dirty = false;
                       next.run();
                   });
@@ -1335,7 +1400,7 @@ jobs:
                               refresh.run();
                           })),
                       new Ui.Item(R.drawable.ic_trash, 0xffff453a, L.t("delete"), false, () ->
-                          ui.alert(f.getName(), L.t("sure"), null, L.t("cancel"), L.t("delete"), 0xffff453a, x -> {
+                          ui.danger(f.getName(), L.t("sure"), L.t("delete"), () -> {
                               boolean inside = current != null && (current.equals(f)
                                       || current.getPath().startsWith(f.getPath() + "/"));
                               if (!Store.delete(f)) fail(L.t("e_file"));
@@ -1411,6 +1476,7 @@ jobs:
                   editor.changed = () -> {
                       dirty = true;
                       ed.post(suggest);
+                      finder.edited();
                       ed.removeCallbacks(auto);
                       ed.postDelayed(auto, 3000);
                   };
@@ -1421,6 +1487,8 @@ jobs:
                   root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
                   View keys = symbols();
                   root.addView(keys);
+                  finder = new FindBar(this, ed, sv, keys);
+                  root.addView(finder.view);
 
                   LinearLayout panel = ui.column();
                   panel.setBackgroundColor(Ui.t[1]);
@@ -1503,6 +1571,7 @@ jobs:
                   bar.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
                   bar.addView(ui.icon(R.drawable.ic_undo, Ui.t[2], 0, () -> editor.step(true)));
                   bar.addView(ui.icon(R.drawable.ic_redo, Ui.t[2], 0, () -> editor.step(false)));
+                  bar.addView(ui.icon(R.drawable.ic_search, Ui.t[2], 0, () -> finder.open()));
                   String[][] keys = {{"\\", "\\|"}, {"{ }", "{|}"}, {"$ $", "$|$"}, {"^", "^{|}"}, {"_", "_{|}"},
                           {"[ ]", "[|]"}, {"( )", "(|)"}, {"a/b", "\\frac{|}{}"}, {"√", "\\sqrt{|}"},
                           {"\\[ \\]", "\\[\n  |\n\\]"}, {"&", "&|"}, {"=", "=|"}, {"+", "+|"}, {"−", "-|"}};
@@ -1714,8 +1783,78 @@ jobs:
                       result = true;
                       LinearLayout root = screen();
                       root.addView(bar(f.getName()));
-                      root.addView(new ZoomView(this, pages[0], 0), new LinearLayout.LayoutParams(-1, 0, 1));
+                      root.addView(viewer(new ZoomView(this, pages[0], 0), pages[0].count()), new LinearLayout.LayoutParams(-1, 0, 1));
                       show(root);
+                  });
+              }
+
+              /** Sahifalar ustida, yuqori o'ng burchakda "3 / 12" belgisi; bosilsa sahifa tanlanadi. */
+              private View viewer(ZoomView z, int count) {
+                  FrameLayout f = new FrameLayout(this);
+                  f.addView(z);
+                  TextView pill = ui.bold("1 / " + count, 13, Ui.t[2]);
+                  pill.setGravity(Gravity.CENTER);
+                  pill.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+                  pill.setMinWidth(ui.dp(56));
+                  pill.setBackground(ui.press((Ui.t[1] & 0xffffff) | 0xeb000000, 17));
+                  pill.setElevation(ui.dp(4));
+                  pill.setContentDescription(L.t("go_page") + ": 1 / " + count);
+                  z.paged = () -> {
+                      pill.setText((z.page() + 1) + " / " + count);
+                      pill.setContentDescription(L.t("go_page") + ": " + pill.getText());
+                  };
+                  if (count > 1) pill.setOnClickListener(x -> goTo(z, count));
+                  FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, ui.dp(34), Gravity.TOP | Gravity.END);
+                  p.setMargins(0, ui.dp(12), ui.dp(14), 0);
+                  f.addView(pill, p);
+                  return f;
+              }
+
+              /** iOS g'ildiragi bilan sahifa tanlash; raqamni bosib yozsa ham bo'ladi. */
+              private void goTo(ZoomView z, int count) {
+                  LinearLayout box = ui.column();
+                  box.setBackground(ui.round(Ui.t[1], 22));
+                  TextView h = ui.bold(L.t("go_page"), 17, Ui.t[2]);
+                  h.setGravity(Gravity.CENTER);
+                  h.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(4));
+                  box.addView(h);
+                  FrameLayout wheel = new FrameLayout(this);
+                  View band = new View(this);
+                  band.setBackground(ui.round(Ui.t[0], 10));
+                  FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ui.dp(44), Gravity.CENTER);
+                  bp.setMargins(ui.dp(16), 0, ui.dp(16), 0);
+                  wheel.addView(band, bp);
+                  NumberPicker n = new NumberPicker(this);
+                  n.setMinValue(1);
+                  n.setMaxValue(count);
+                  n.setValue(z.page() + 1);
+                  n.setWrapSelectorWheel(false);
+                  n.setSelectionDividerHeight(0);
+                  n.setTextColor(Ui.t[2]);
+                  n.setTextSize(22 * getResources().getDisplayMetrics().scaledDensity);
+                  wheel.addView(n, new FrameLayout.LayoutParams(ui.dp(160), ui.dp(180), Gravity.CENTER));
+                  box.addView(wheel, -1, ui.dp(180));
+                  box.addView(ui.line());
+                  LinearLayout buttons = ui.row();
+                  box.addView(buttons);
+                  LinearLayout wrap = ui.column();
+                  wrap.setPadding(ui.dp(10), 0, ui.dp(10), ui.dp(12));
+                  wrap.addView(box);
+                  Dialog d = ui.window(wrap, Gravity.BOTTOM, -1);
+                  TextView no = ui.text(L.t("cancel"), 16, Ui.t[3]), yes = ui.bold(L.t("go"), 16, Ui.t[3]);
+                  for (TextView v : new TextView[]{no, yes}) {
+                      v.setGravity(Gravity.CENTER);
+                      v.setBackground(ui.press(0, 14));
+                      buttons.addView(v, new LinearLayout.LayoutParams(0, ui.dp(50), 1));
+                  }
+                  View split = new View(this);
+                  split.setBackgroundColor(Ui.t[8]);
+                  buttons.addView(split, 1, new LinearLayout.LayoutParams(Math.max(1, ui.dp(0.6f)), ui.dp(50)));
+                  no.setOnClickListener(x -> d.dismiss());
+                  yes.setOnClickListener(x -> {
+                      n.clearFocus();   // qo'lda yozilgan raqam qabul qilinadi
+                      d.dismiss();
+                      z.go(n.getValue() - 1);
                   });
               }
 
@@ -1890,7 +2029,7 @@ jobs:
                               int reference = image ? (int) (12 / 2.54 * 72 * Render.SCALE) + 2 * Render.PAD : 0;
                               int place = root.indexOfChild(sv);
                               root.removeView(sv);
-                              root.addView(new ZoomView(this, shown, reference), place, new LinearLayout.LayoutParams(-1, 0, 1));
+                              root.addView(viewer(new ZoomView(this, shown, reference), shown.count()), place, new LinearLayout.LayoutParams(-1, 0, 1));
                               LinearLayout foot = ui.row();
                               foot.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
                               foot.addView(ui.action(R.drawable.ic_download, L.t(image ? "save_images" : "download_pdf"),
@@ -2000,7 +2139,25 @@ jobs:
                           o -> Files.copy(pdf.toPath(), o));
               }
 
+              /** Downloads'da shu nomli, lekin BiTeX yozmagan fayl bormi. */
+              private boolean foreign(String name) {
+                  try (Cursor c = getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                          new String[]{MediaStore.MediaColumns.OWNER_PACKAGE_NAME},
+                          MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                          new String[]{name, Environment.DIRECTORY_DOWNLOADS + "/"}, null)) {
+                      return c != null && c.moveToFirst() && !getPackageName().equals(c.getString(0));
+                  } catch (RuntimeException e) { return false; }
+              }
+
               void downloadPdf(File pdf, String name) {
+                  if (prefs.getBoolean("over_" + name, false) || !foreign(name + ".pdf")) { writePdf(pdf, name); return; }
+                  ui.danger(name + ".pdf", L.t("sure_over"), L.t("over"), () -> {
+                      prefs.edit().putBoolean("over_" + name, true).apply();   // shu fayl uchun qayta so'ralmaydi
+                      writePdf(pdf, name);
+                  });
+              }
+
+              private void writePdf(File pdf, String name) {
                   Uri[] u = new Uri[1];
                   work(() -> u[0] = replace(name + ".pdf", pdf), () -> {
                       try {
@@ -2778,6 +2935,26 @@ jobs:
                   }
               }
 
+              /** Qaytarib bo'lmaydigan amal oldidan so'rov: hamma joyda bir xil ko'rinishda. */
+              void danger(String title, String message, String yes, Runnable run) {
+                  alert(title, message, null, L.t("cancel"), yes, 0xffff453a, x -> run.run());
+              }
+
+              /** Ichida ish qolgan oyna: orqaga bosilganda ham avval so'raladi. leave - "Bekor qilish" tugmasi amali. */
+              Runnable guard(Dialog d, java.util.function.BooleanSupplier changed) {
+                  Runnable leave = () -> {
+                      if (changed.getAsBoolean()) danger(L.t("discard"), L.t("discard_text"), L.t("leave"), d::dismiss);
+                      else d.dismiss();
+                  };
+                  d.setCancelable(false);
+                  d.setOnKeyListener((x, key, e) -> {
+                      if (key != KeyEvent.KEYCODE_BACK) return false;
+                      if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) leave.run();
+                      return true;
+                  });
+                  return leave;
+              }
+
               static class Item {
                   final int icon, tint;
                   final String label;
@@ -2842,6 +3019,9 @@ jobs:
               private final ExecutorService loader = Executors.newSingleThreadExecutor();
               private final Paint paper = new Paint();
               private volatile int first, last = -1;
+              /** Hozirgi sahifa o'zgarganda chaqiriladi. */
+              Runnable paged;
+              private int page, aim = -1;
               private final float reference, gap;
               private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
               private final OverScroller scroller;
@@ -2865,7 +3045,7 @@ jobs:
                       }
                   });
                   touch = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
-                      public boolean onDown(MotionEvent e) { scroller.forceFinished(true); return true; }
+                      public boolean onDown(MotionEvent e) { scroller.forceFinished(true); aim = -1; return true; }
                       public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
                           x += dx;
                           y += dy;
@@ -2882,6 +3062,36 @@ jobs:
                           return true;
                       }
                   });
+              }
+
+              int page() { return page; }
+
+              /** Sahifa boshiga silliq o'tadi. */
+              void go(int i) {
+                  float top = 0;
+                  for (int k = 0; k < i; k++) top += pages.h[k] * fit + gap;
+                  aim = i;
+                  scroller.forceFinished(true);
+                  int to = (int) Math.max(0, Math.min(top * zoom, maxY()));
+                  // uzoq sahifaga o'tishda oradagilar yuklanib o'tirmasin
+                  if (Math.abs(to - y) > 3 * getHeight()) y = to > y ? to - getHeight() : to + getHeight();
+                  scroller.startScroll((int) x, (int) y, 0, to - (int) y, 350);
+                  postInvalidateOnAnimation();
+              }
+
+              /** Ekranning yuqori yarmida turgan sahifa; oxiriga yetganda oxirgisi. */
+              private void track() {
+                  int now = 0;
+                  if (aim >= 0) now = aim;
+                  else if (y > 0 && y >= maxY() - 1) now = pages.count() - 1;
+                  else {
+                      float line = (y + getHeight() * 0.4f) / zoom, top = gap;
+                      for (int i = 0; i < pages.count() && top <= line; i++) { now = i; top += pages.h[i] * fit + gap; }
+                      if (y <= 0) now = 0;
+                  }
+                  if (now == page) return;
+                  page = now;
+                  if (paged != null) post(paged);
               }
 
               private float maxX() { return Math.max(0, getWidth() * (zoom - 1)); }
@@ -2944,6 +3154,7 @@ jobs:
                       }
                       top += h + gap;
                   }
+                  track();
                   first = a;
                   last = z;
                   for (int i = a; i <= z; i++) load(i);
@@ -3295,7 +3506,12 @@ jobs:
               View split = new View(m);
               split.setBackgroundColor(Ui.t[8]);
               buttons.addView(split, 1, new LinearLayout.LayoutParams(Math.max(1, ui.dp(0.6f)), ui.dp(48)));
-              no.setOnClickListener(x -> d.dismiss());
+                  Runnable leave = ui.guard(d, () -> {
+                      keep();
+                      for (String[] row : data) for (String v : row) if (v != null && !v.trim().isEmpty()) return true;
+                      return caption.length() > 0;
+                  });
+                  no.setOnClickListener(x -> leave.run());
               yes.setOnClickListener(x -> {
                   keep();
                   String code = latex(caption.getText().toString().trim());
@@ -3894,6 +4110,8 @@ jobs:
               private EditText title, name;
               private String inner = L.t("body");
               private Dialog window;
+              /** Oxirgi saqlangan ko'rinishi: u yo'qolmaydi. */
+              private String kept = "";
 
               LavhaDialog(MainActivity m) { this.m = m; ui = m.ui; }
 
@@ -4088,12 +4306,13 @@ jobs:
                           r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
                           ImageView del = ui.image(R.drawable.ic_close, Ui.t[7]);
                           del.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
-                          del.setOnClickListener(x -> {
-                              List<String[]> now = saved();
-                              now.remove(n);
-                              store(now);
-                              show[0].run();
-                          });
+                          del.setContentDescription(L.t("delete") + ": " + p[0]);
+                              del.setOnClickListener(x -> ui.danger(p[0], L.t("sure"), L.t("delete"), () -> {
+                                  List<String[]> now = saved();
+                                  now.removeIf(q -> q[0].equals(p[0]) && q[1].equals(p[1]));
+                                  store(now);
+                                  show[0].run();
+                              }));
                           r.addView(del, ui.dp(40), ui.dp(40));
                           r.setOnClickListener(x -> done.accept(p[1]));
                           if (i > 0) list.addView(ui.line());
@@ -4475,14 +4694,14 @@ jobs:
                       if (toProject(b, n)) { d.dismiss(); list.dismiss(); parent.dismiss(); }
                   }));
                   k.addView(ui.line());
-                  TextView del = action(L.t("lv_del"), () -> {
+                  TextView del = action(L.t("lv_del"), () -> ui.danger(n, L.t("sure"), L.t("delete"), () -> {
                       List<String[]> all = boxes();
                       all.removeIf(p -> p[0].equals(n));
                       keep(all);
                       d.dismiss();
                       list.dismiss();
                       library(parent);
-                  });
+                  }));
                   del.setTextColor(0xffff453a);
                   k.addView(del);
                   c.addView(k);
@@ -4554,6 +4773,7 @@ jobs:
                   if (error != null) { m.toast(L.t(error)); return; }
                   List<String[]> all = boxes();
                   all.add(0, new String[]{n, box.pack()});
+                  kept = box.pack();
                   keep(all);
                   m.success(L.t("lv_ok"), n);
               }));
@@ -4620,7 +4840,9 @@ jobs:
                   View split = new View(m);
                   split.setBackgroundColor(Ui.t[8]);
                   buttons.addView(split, 1, new LinearLayout.LayoutParams(Math.max(1, ui.dp(0.6f)), ui.dp(48)));
-                  no.setOnClickListener(x -> d.dismiss());
+                  String before = box.pack();
+                      Runnable leave = ui.guard(d, () -> !before.equals(box.pack()) && !box.pack().equals(kept));
+                      no.setOnClickListener(x -> leave.run());
                       yes.setOnClickListener(x -> {
                       String code = box.latex(inner);
                       insert(code, code.length());
@@ -5185,8 +5407,14 @@ jobs:
                       }
                   });
                   mark.setOnClickListener(x -> {
-                      if (Saved.has(m.prefs, key)) Saved.remove(m.prefs, key);
-                      else {
+                      if (Saved.has(m.prefs, key)) {
+                          ui.danger(big.getText().toString(), L.t("sure_color"), L.t("delete"), () -> {
+                              Saved.remove(m.prefs, key);
+                              fill(content, base, expr, changed);
+                              if (changed != null) changed.run();
+                          });
+                          return;
+                      } else {
                           String n = label.getText().toString();
                           if (own) n = nameError(expr, key) == null ? expr : "";
                           else if (!n.isEmpty() && nameError(n, expr) != null) { m.toast(L.t(nameError(n, expr))); return; }
@@ -6730,7 +6958,8 @@ jobs:
               /** Mfizz va Unicode belgilar: shrift faylining o'zi loyihaga qo'yiladi. */
               private void mfizz(String[] p) {
                   String file = p[1].equals("mfizz.ttf") ? "font-mfizz.ttf" : p[1].equals("dejavu.ttf") ? "DejaVuSans.ttf" : null;
-              if (file == null) return;
+                  // proyektda shu nomli fayl bo'lsa, ustiga yozilmaydi
+                  if (file == null || new File(m.project, file).exists()) return;
                   try (InputStream in = m.getAssets().open("icons/" + p[1])) {
                       java.nio.file.Files.copy(in, new File(m.project, file).toPath(),
                               java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -6834,7 +7063,7 @@ jobs:
               }
           }
           END_OF_FILE
-      - name: Tekshiruv, ulashish va launcher ikonka
+      - name: Qidiruv, diagnostika va ikonka
         run: |
           mkdir -p app/src/main/res/mipmap-anydpi app/src/main/res/values-v31
           cat > app/src/main/res/drawable/ic_diag.xml <<'END_OF_FILE'
@@ -6844,31 +7073,50 @@ jobs:
           END_OF_FILE
           cat > app/src/main/res/drawable/ic_launcher_back.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-          <path android:pathData="M0,0H108V108H0Z"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="54" android:centerY="56" android:gradientRadius="58"><item android:offset="0" android:color="#FF3A1D86"/><item android:offset="0.55" android:color="#FF150B45"/><item android:offset="1" android:color="#FF04041E"/></gradient></aapt:attr></path>
+          <path android:pathData="M0,0H108V108H0Z"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="54" android:centerY="58" android:gradientRadius="58"><item android:offset="0" android:color="#FF3A1D86"/><item android:offset="0.55" android:color="#FF150B45"/><item android:offset="1" android:color="#FF04041E"/></gradient></aapt:attr></path>
           </vector>
           END_OF_FILE
           cat > app/src/main/res/drawable/ic_launcher_front.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-          <group android:scaleX="0.8" android:scaleY="0.8" android:translateX="12.56" android:translateY="13.10">
-          <path android:pathData="M73.62 73.79C74.62 68.81 70.64 65.19 63.88 64.71C72.32 63.3 74.77 58.99 75.26 56.53C76.23 51.7 72.31 47.5 63.24 47.5H39.32L38.87 49.76H44.88L38.58 81.24H32.57L32.12 83.5H57.74C67.09 83.5 72.61 78.83 73.62 73.79ZM67.79 56.47C67.06 60.15 64.09 63.93 57.46 63.93H49.01L51.85 49.76H62.11C67.94 49.76 68.32 53.85 67.79 56.47ZM65.93 73.69C65.27 76.99 62.5 81.24 55.98 81.24H45.55L48.67 65.66H59.95C66.58 65.66 66.41 71.33 65.93 73.69Z" android:fillColor="#FFFFFFFF"/>
-          <path android:pathData="M28.17,45.50C39.93,47.21 63.22,41.40 72.80,34.38C73.41,36.80 72.92,38.98 71.71,40.32C62.36,46.25 42.96,51.09 31.92,50.24C30.23,49.63 28.77,47.93 28.17,45.50Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="28" android:startY="50" android:endX="74" android:endY="38" android:startColor="#FF6B34E0" android:endColor="#FFB98BFF"/></aapt:attr></path>
-          <path android:pathData="M28.17,45.50C26.47,38.71 27.45,30.22 30.12,26.47C35.70,21.98 55.11,17.15 62.14,18.48C66.26,20.55 71.11,27.58 72.80,34.38C63.22,41.40 39.93,47.21 28.17,45.50Z" android:strokeColor="#FFB98BFF" android:strokeWidth="1.1" android:strokeLineJoin="round"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="50" android:startY="18" android:endX="54" android:endY="44" android:startColor="#FF2B1B66" android:endColor="#FF0D0830"/></aapt:attr></path>
-          <path android:pathData="M29.49,44.20C27.85,35.96 37.49,35.75 39.91,43.81M33.09,44.17C32.51,41.01 35.23,40.34 36.19,43.39M40.51,43.74C38.86,35.50 48.16,33.92 50.58,41.98M43.93,43.02C43.35,39.87 46.07,39.19 47.04,42.25M51.16,41.83C49.52,33.59 58.47,30.64 60.89,38.69M54.42,40.42C53.84,37.27 56.55,36.59 57.52,39.65M61.45,38.47C59.81,30.22 68.42,25.90 70.84,33.95M64.54,36.37C63.96,33.22 66.67,32.54 67.64,35.59" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.35" android:strokeLineCap="round"/>
-          <path android:pathData="M47.39,27.52C45.13,26.32 44.96,24.08 46.20,22.77C47.91,23.35 48.82,25.40 47.39,27.52ZM47.39,27.52C47.83,25.00 49.91,24.15 51.54,24.92C51.52,26.73 49.85,28.22 47.39,27.52ZM47.39,27.52C49.92,27.17 51.37,28.88 51.14,30.67C49.41,31.20 47.48,30.08 47.39,27.52ZM47.39,27.52C48.51,29.82 47.33,31.72 45.55,32.06C44.51,30.59 44.98,28.40 47.39,27.52ZM47.39,27.52C45.54,29.30 43.37,28.76 42.50,27.18C43.58,25.73 45.81,25.51 47.39,27.52ZM36.42,31.49C35.00,30.76 34.91,29.39 35.70,28.58C36.77,28.93 37.33,30.18 36.42,31.49ZM36.42,31.49C37.15,30.07 38.52,29.98 39.33,30.77C38.98,31.84 37.73,32.40 36.42,31.49ZM36.42,31.49C37.84,32.22 37.93,33.59 37.15,34.40C36.07,34.05 35.51,32.80 36.42,31.49ZM36.42,31.49C35.69,32.91 34.33,33.00 33.51,32.22C33.86,31.14 35.11,30.58 36.42,31.49ZM58.93,25.88C57.51,25.15 57.42,23.78 58.21,22.97C59.28,23.32 59.84,24.57 58.93,25.88ZM58.93,25.88C59.66,24.46 61.03,24.37 61.84,25.15C61.49,26.23 60.24,26.79 58.93,25.88ZM58.93,25.88C60.35,26.61 60.45,27.98 59.66,28.79C58.58,28.44 58.02,27.19 58.93,25.88ZM58.93,25.88C58.20,27.30 56.84,27.39 56.02,26.60C56.37,25.53 57.62,24.97 58.93,25.88Z" android:fillColor="#FFFFFFFF"/>
-          </group>
+          <path android:pathData="M71.34 63.49C71.34 59.03 67.67 56.88 63.47 56.51C70.66 55.15 74.13 50.58 74.13 46.44C74.13 41.45 69.56 39.3 64.05 39.3H44.11C43.22 39.3 42.27 39.3 42.27 40.82C42.27 41.77 43.16 41.77 43.95 41.77H45.1C45.68 41.77 47.05 41.82 47.68 41.87L40.17 71.89C39.96 72.62 39.91 72.68 38.97 72.73C38.34 72.78 37.5 72.83 36.87 72.83H35.71C34.82 72.83 33.87 72.83 33.87 74.36C33.87 75.3 34.77 75.3 35.55 75.3H56.55C66.52 75.3 71.34 68.43 71.34 63.49ZM67.2 46.07C67.2 50.06 64.36 55.62 58.12 55.62H50.83L54.08 42.61C54.29 41.82 54.34 41.77 55.97 41.77H62.84C63.89 41.77 67.2 41.77 67.2 46.07ZM64.26 62.44C64.26 66.59 61.79 72.83 55.18 72.83H47.78C47.31 72.83 46.94 72.83 46.57 72.78L50.35 57.51H59.48C60.69 57.51 64.26 57.51 64.26 62.44Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M38.87,43.68C41.17,42.24 45.82,41.05 50.74,40.11C57.09,38.84 63.08,38.99 68.4,39.82C65.96,40.88 61.31,40.73 56.5,41.21C50.67,41.76 43.93,43.26 40.15,45.67C39.58,45.93 38.89,45.76 38.87,45.02Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="39.7" android:startY="45.6" android:endX="66.2" android:endY="40.1" android:startColor="#FF6B34E0" android:endColor="#FFB98BFF"/></aapt:attr></path>
+          <path android:pathData="M38.87,43.68C38.88,41.33 37.86,38.06 38.25,36.49C38.63,34.97 40.03,33.92 41.73,33C43.72,31.99 45.54,30.74 48.08,29.96L53.38,28.47C55.1,28.03 56.72,28.23 58.27,28.75C61.66,29.93 64.46,32.14 65.98,34.09C66.94,35.6 67.53,37.93 68.4,39.82C63.08,38.99 57.09,38.84 50.74,40.11C45.82,41.05 41.17,42.24 38.87,43.68Z" android:strokeColor="#FFC9A6FF" android:strokeWidth="1" android:strokeLineJoin="round"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="49.0" android:startY="28.4" android:endX="53.1" android:endY="41.5" android:startColor="#FF2A1A66" android:endColor="#FF0B0728"/></aapt:attr></path>
+          <path android:pathData="M39.07,43.39C41.39,42.03 45.88,40.8 50.81,39.85C57.14,38.65 63.13,38.8 67.98,39.48" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.15" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          <path android:pathData="M45.62,40.5C46.45,37.19 48.77,35.93 50.82,36.44C52.71,36.91 53.78,38.01 54.37,39M57.74,38.4C58.55,35.69 60.41,34.91 62.16,35.28C63.9,35.71 64.97,36.79 65.37,38.16M38.76,39.56C40.1,39.8 41.25,40.58 41.7,41.7" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          <path android:pathData="M49.07,39.44L47.91,38.59M49.54,39.05L48.94,37.75M50.15,38.94L50.24,37.51M50.73,39.13L51.5,37.93M51.15,39.58L52.4,38.9M60.74,37.62L59.82,37.01M61.2,37.23L60.74,36.23M61.8,37.14L61.93,36.04M62.35,37.37L63.04,36.51M62.7,37.86L63.74,37.49" android:strokeColor="#FFFFFFFF" android:strokeWidth="0.65" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          <path android:pathData="M53.16,31.46C51.97,30.73 52.14,29.24 53.38,28.32C54.48,29.4 54.43,30.91 53.16,31.46ZM53.51,31.7C53.55,30.31 54.93,29.71 56.34,30.32C55.96,31.82 54.63,32.53 53.51,31.7ZM53.48,32.13C54.71,31.47 55.92,32.36 56.09,33.89C54.61,34.3 53.33,33.51 53.48,32.13ZM53.1,32.32C54.29,33.05 54.12,34.54 52.88,35.46C51.78,34.38 51.82,32.87 53.1,32.32ZM52.74,32.08C52.71,33.47 51.33,34.07 49.91,33.46C50.3,31.96 51.62,31.25 52.74,32.08ZM52.77,31.65C51.55,32.31 50.34,31.42 50.16,29.89C51.65,29.48 52.93,30.27 52.77,31.65ZM43.88,33.41C43.87,32.29 45.17,31.52 46.55,31.71C46.23,32.99 44.98,33.84 43.88,33.41ZM43.87,33.77C45,33 46.21,33.48 46.46,34.67C45.05,35.28 43.79,34.9 43.87,33.77ZM43.5,34C44.65,34.35 44.55,35.6 43.42,36.6C42.34,35.94 42.32,34.71 43.5,34ZM43.15,33.88C43.16,35 41.85,35.77 40.48,35.58C40.8,34.3 42.05,33.45 43.15,33.88ZM43.16,33.52C42.02,34.29 40.81,33.81 40.57,32.63C41.97,32.01 43.24,32.39 43.16,33.52ZM43.52,33.29C42.38,32.94 42.47,31.69 43.61,30.69C44.68,31.35 44.7,32.58 43.52,33.29ZM59.15,30.31C59.61,30.06 60.48,30.3 60.98,30.77C60.31,30.94 59.44,30.74 59.15,30.31ZM59,30.38C59.85,30.56 60.16,31.01 59.74,31.32C58.84,31.02 58.45,30.58 59,30.38ZM58.75,30.31C59.14,30.75 58.58,30.96 57.65,30.8C57.42,30.33 57.91,30.08 58.75,30.31ZM58.65,30.18C58.19,30.43 57.32,30.2 56.82,29.73C57.48,29.55 58.36,29.75 58.65,30.18ZM58.8,30.12C57.95,29.93 57.63,29.48 58.06,29.18C58.96,29.47 59.34,29.92 58.8,30.12ZM59.05,30.18C58.66,29.75 59.21,29.53 60.14,29.7C60.37,30.17 59.88,30.42 59.05,30.18ZM64.39,33.38C65.02,33.3 65.75,33.81 65.94,34.42C65.15,34.37 64.39,33.89 64.39,33.38ZM64.19,33.4C64.91,33.85 64.93,34.39 64.29,34.55C63.6,33.98 63.51,33.42 64.19,33.4ZM63.98,33.26C64.07,33.79 63.36,33.82 62.53,33.37C62.63,32.85 63.3,32.77 63.98,33.26ZM63.97,33.1C63.34,33.18 62.61,32.67 62.42,32.06C63.21,32.11 63.97,32.59 63.97,33.1ZM64.17,33.08C63.45,32.63 63.43,32.09 64.07,31.93C64.76,32.5 64.85,33.06 64.17,33.08ZM64.38,33.22C64.29,32.69 65,32.66 65.83,33.11C65.73,33.63 65.06,33.71 64.38,33.22Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M43.69,40.53C43.07,40.21 42.93,39.24 43.33,38.5C43.96,39.05 44.16,40.02 43.69,40.53ZM43.87,40.65C43.67,40.06 44.16,39.55 44.87,39.55C44.94,40.25 44.49,40.8 43.87,40.65ZM43.56,40.71C43.03,41.05 42.42,40.7 42.25,40.01C42.91,39.77 43.55,40.08 43.56,40.71ZM55.71,38.29C55.1,37.95 54.99,36.98 55.42,36.26C56.03,36.83 56.2,37.8 55.71,38.29ZM55.89,38.43C55.7,37.82 56.22,37.33 56.92,37.36C56.97,38.06 56.5,38.59 55.89,38.43ZM55.57,38.47C55.03,38.8 54.43,38.42 54.29,37.73C54.96,37.51 55.59,37.84 55.57,38.47ZM66.37,37.86C65.82,37.44 65.85,36.46 66.37,35.8C66.9,36.46 66.93,37.44 66.37,37.86ZM66.53,38.02C66.43,37.39 67.01,36.98 67.71,37.1C67.66,37.81 67.11,38.26 66.53,38.02ZM66.21,38.02C65.63,38.26 65.09,37.81 65.04,37.1C65.74,36.98 66.32,37.39 66.21,38.02Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M38.87,43.68C38.68,44.97 38.13,45.84 37.86,47.18" android:strokeColor="#FFFFFFFF" android:strokeWidth="0.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          <path android:pathData="M36.80,47.90a0.88,0.88 0,1 0,1.76 0a0.88,0.88 0,1 0,-1.76 0Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M36.84,48.6L38.1,48.91C37.94,51.15 37.94,53.83 37.43,55.88Q36.91,56.25 36.57,55.83Q36.05,56.17 35.72,55.75Q35.23,55.97 34.93,55.45Q34.35,55.61 33.99,54.92C34.62,52.66 35.92,50.65 36.84,48.6Z" android:fillColor="#FFFFFFFF"/>
           </vector>
           END_OF_FILE
           cat > app/src/main/res/drawable/ic_launcher_mono.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-          <group android:scaleX="0.8" android:scaleY="0.8" android:translateX="12.56" android:translateY="13.10">
-          <path android:pathData="M73.62 73.79C74.62 68.81 70.64 65.19 63.88 64.71C72.32 63.3 74.77 58.99 75.26 56.53C76.23 51.7 72.31 47.5 63.24 47.5H39.32L38.87 49.76H44.88L38.58 81.24H32.57L32.12 83.5H57.74C67.09 83.5 72.61 78.83 73.62 73.79ZM67.79 56.47C67.06 60.15 64.09 63.93 57.46 63.93H49.01L51.85 49.76H62.11C67.94 49.76 68.32 53.85 67.79 56.47ZM65.93 73.69C65.27 76.99 62.5 81.24 55.98 81.24H45.55L48.67 65.66H59.95C66.58 65.66 66.41 71.33 65.93 73.69Z" android:fillColor="#FFFFFFFF"/>
-          <path android:pathData="M28.17,45.50C26.47,38.71 27.45,30.22 30.12,26.47C35.70,21.98 55.11,17.15 62.14,18.48C66.26,20.55 71.11,27.58 72.80,34.38C63.22,41.40 39.93,47.21 28.17,45.50ZM47.39,27.52C45.13,26.32 44.96,24.08 46.20,22.77C47.91,23.35 48.82,25.40 47.39,27.52ZM47.39,27.52C47.83,25.00 49.91,24.15 51.54,24.92C51.52,26.73 49.85,28.22 47.39,27.52ZM47.39,27.52C49.92,27.17 51.37,28.88 51.14,30.67C49.41,31.20 47.48,30.08 47.39,27.52ZM47.39,27.52C48.51,29.82 47.33,31.72 45.55,32.06C44.51,30.59 44.98,28.40 47.39,27.52ZM47.39,27.52C45.54,29.30 43.37,28.76 42.50,27.18C43.58,25.73 45.81,25.51 47.39,27.52ZM36.42,31.49C35.00,30.76 34.91,29.39 35.70,28.58C36.77,28.93 37.33,30.18 36.42,31.49ZM36.42,31.49C37.15,30.07 38.52,29.98 39.33,30.77C38.98,31.84 37.73,32.40 36.42,31.49ZM36.42,31.49C37.84,32.22 37.93,33.59 37.15,34.40C36.07,34.05 35.51,32.80 36.42,31.49ZM36.42,31.49C35.69,32.91 34.33,33.00 33.51,32.22C33.86,31.14 35.11,30.58 36.42,31.49ZM58.93,25.88C57.51,25.15 57.42,23.78 58.21,22.97C59.28,23.32 59.84,24.57 58.93,25.88ZM58.93,25.88C59.66,24.46 61.03,24.37 61.84,25.15C61.49,26.23 60.24,26.79 58.93,25.88ZM58.93,25.88C60.35,26.61 60.45,27.98 59.66,28.79C58.58,28.44 58.02,27.19 58.93,25.88ZM58.93,25.88C58.20,27.30 56.84,27.39 56.02,26.60C56.37,25.53 57.62,24.97 58.93,25.88Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF"/>
+          <group android:translateY="1.4">
+          <path android:pathData="M71.34 63.49C71.34 59.03 67.67 56.88 63.47 56.51C70.66 55.15 74.13 50.58 74.13 46.44C74.13 41.45 69.56 39.3 64.05 39.3H44.11C43.22 39.3 42.27 39.3 42.27 40.82C42.27 41.77 43.16 41.77 43.95 41.77H45.1C45.68 41.77 47.05 41.82 47.68 41.87L40.17 71.89C39.96 72.62 39.91 72.68 38.97 72.73C38.34 72.78 37.5 72.83 36.87 72.83H35.71C34.82 72.83 33.87 72.83 33.87 74.36C33.87 75.3 34.77 75.3 35.55 75.3H56.55C66.52 75.3 71.34 68.43 71.34 63.49ZM67.2 46.07C67.2 50.06 64.36 55.62 58.12 55.62H50.83L54.08 42.61C54.29 41.82 54.34 41.77 55.97 41.77H62.84C63.89 41.77 67.2 41.77 67.2 46.07ZM64.26 62.44C64.26 66.59 61.79 72.83 55.18 72.83H47.78C47.31 72.83 46.94 72.83 46.57 72.78L50.35 57.51H59.48C60.69 57.51 64.26 57.51 64.26 62.44Z" android:fillColor="#FFFFFFFF"/>
           </group>
+          <group android:translateY="-1">
+          <path android:pathData="M38.87,43.68C38.88,41.33 37.86,38.06 38.25,36.49C38.63,34.97 40.03,33.92 41.73,33C43.72,31.99 45.54,30.74 48.08,29.96L53.38,28.47C55.1,28.03 56.72,28.23 58.27,28.75C61.66,29.93 64.46,32.14 65.98,34.09C66.94,35.6 67.53,37.93 68.4,39.82C63.08,38.99 57.09,38.84 50.74,40.11C45.82,41.05 41.17,42.24 38.87,43.68ZM53.16,31.46C51.97,30.73 52.14,29.24 53.38,28.32C54.48,29.4 54.43,30.91 53.16,31.46ZM53.51,31.7C53.55,30.31 54.93,29.71 56.34,30.32C55.96,31.82 54.63,32.53 53.51,31.7ZM53.48,32.13C54.71,31.47 55.92,32.36 56.09,33.89C54.61,34.3 53.33,33.51 53.48,32.13ZM53.1,32.32C54.29,33.05 54.12,34.54 52.88,35.46C51.78,34.38 51.82,32.87 53.1,32.32ZM52.74,32.08C52.71,33.47 51.33,34.07 49.91,33.46C50.3,31.96 51.62,31.25 52.74,32.08ZM52.77,31.65C51.55,32.31 50.34,31.42 50.16,29.89C51.65,29.48 52.93,30.27 52.77,31.65ZM43.88,33.41C43.87,32.29 45.17,31.52 46.55,31.71C46.23,32.99 44.98,33.84 43.88,33.41ZM43.87,33.77C45,33 46.21,33.48 46.46,34.67C45.05,35.28 43.79,34.9 43.87,33.77ZM43.5,34C44.65,34.35 44.55,35.6 43.42,36.6C42.34,35.94 42.32,34.71 43.5,34ZM43.15,33.88C43.16,35 41.85,35.77 40.48,35.58C40.8,34.3 42.05,33.45 43.15,33.88ZM43.16,33.52C42.02,34.29 40.81,33.81 40.57,32.63C41.97,32.01 43.24,32.39 43.16,33.52ZM43.52,33.29C42.38,32.94 42.47,31.69 43.61,30.69C44.68,31.35 44.7,32.58 43.52,33.29ZM59.15,30.31C59.61,30.06 60.48,30.3 60.98,30.77C60.31,30.94 59.44,30.74 59.15,30.31ZM59,30.38C59.85,30.56 60.16,31.01 59.74,31.32C58.84,31.02 58.45,30.58 59,30.38ZM58.75,30.31C59.14,30.75 58.58,30.96 57.65,30.8C57.42,30.33 57.91,30.08 58.75,30.31ZM58.65,30.18C58.19,30.43 57.32,30.2 56.82,29.73C57.48,29.55 58.36,29.75 58.65,30.18ZM58.8,30.12C57.95,29.93 57.63,29.48 58.06,29.18C58.96,29.47 59.34,29.92 58.8,30.12ZM59.05,30.18C58.66,29.75 59.21,29.53 60.14,29.7C60.37,30.17 59.88,30.42 59.05,30.18ZM64.39,33.38C65.02,33.3 65.75,33.81 65.94,34.42C65.15,34.37 64.39,33.89 64.39,33.38ZM64.19,33.4C64.91,33.85 64.93,34.39 64.29,34.55C63.6,33.98 63.51,33.42 64.19,33.4ZM63.98,33.26C64.07,33.79 63.36,33.82 62.53,33.37C62.63,32.85 63.3,32.77 63.98,33.26ZM63.97,33.1C63.34,33.18 62.61,32.67 62.42,32.06C63.21,32.11 63.97,32.59 63.97,33.1ZM64.17,33.08C63.45,32.63 63.43,32.09 64.07,31.93C64.76,32.5 64.85,33.06 64.17,33.08ZM64.38,33.22C64.29,32.69 65,32.66 65.83,33.11C65.73,33.63 65.06,33.71 64.38,33.22Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M38.87,43.68C38.68,44.97 38.13,45.84 37.86,47.18" android:strokeColor="#FFFFFFFF" android:strokeWidth="0.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+          <path android:pathData="M36.80,47.90a0.88,0.88 0,1 0,1.76 0a0.88,0.88 0,1 0,-1.76 0Z" android:fillColor="#FFFFFFFF"/>
+          <path android:pathData="M36.84,48.6L38.1,48.91C37.94,51.15 37.94,53.83 37.43,55.88Q36.91,56.25 36.57,55.83Q36.05,56.17 35.72,55.75Q35.23,55.97 34.93,55.45Q34.35,55.61 33.99,54.92C34.62,52.66 35.92,50.65 36.84,48.6Z" android:fillColor="#FFFFFFFF"/>
+          </group>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_search.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M10.5,4a6.5,6.5 0,1 0,0.01 0zM15.3,15.3L20,20" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
           cat > app/src/main/res/drawable/ic_share.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M12,15V3.5M8,7.5L12,3.5L16,7.5M8,10.5H6.5a1.5,1.5 0,0 0,-1.5 1.5v7a1.5,1.5 0,0 0,1.5 1.5h11a1.5,1.5 0,0 0,1.5 -1.5v-7a1.5,1.5 0,0 0,-1.5 -1.5H16" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/res/drawable/ic_up.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M6,15L12,9L18,15" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
           </vector>
           END_OF_FILE
           cat > app/src/main/res/mipmap-anydpi/ic_launcher.xml <<'END_OF_FILE'
@@ -7135,6 +7383,392 @@ jobs:
                   }
                   while (!envs.peek().name.equals(env)) open(envs.pop(), file, out);
                   envs.pop();
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Find.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import java.util.*;
+          import java.util.regex.*;
+
+          /** Qidirish va almashtirish mantig'i. Androidga bog'liq emas. */
+          final class Find {
+              /** Bundan ko'p topilsa, qolgani sanalmaydi. */
+              static final int LIMIT = 20000;
+
+              static final class Hit {
+                  final int from, to;
+                  final String with;   // shu joyga qo'yiladigan matn
+                  Hit(int from, int to, String with) { this.from = from; this.to = to; this.with = with; }
+              }
+
+              static Pattern pattern(String q, boolean exact, boolean word, boolean regex) {
+                  String s = regex ? q : Pattern.quote(q);
+                  if (word) s = "(?<![\\p{L}\\p{N}_])(?:" + s + ")(?![\\p{L}\\p{N}_])";
+                  return Pattern.compile(s, Pattern.MULTILINE | (exact ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
+              }
+
+              /** [a, b) oralig'idagi barcha moslar; with - almashtirish matni, regexda $1 va $& ishlaydi. */
+              static List<Hit> all(String text, Pattern p, String with, boolean regex, int a, int b) {
+                  List<Hit> out = new ArrayList<>();
+                  Matcher m = p.matcher(text).region(a, b).useTransparentBounds(true).useAnchoringBounds(false);
+                  while (out.size() < LIMIT && m.find())
+                      if (m.end() > m.start()) out.add(new Hit(m.start(), m.end(), regex ? expand(with, m) : with));
+                  return out;
+              }
+
+              /** \\t yoki \\n kabi belgilar ochilmaydi: LaTeXda ular buyruq boshi bo'lishi mumkin (\\textbf). */
+              private static String expand(String with, Matcher m) {
+                  StringBuilder s = new StringBuilder();
+                  for (int i = 0; i < with.length(); i++) {
+                      char c = with.charAt(i), n = i + 1 < with.length() ? with.charAt(i + 1) : 0;
+                      if (c == '$' && n == '&') { s.append(m.group()); i++; }
+                      else if (c == '$' && n >= '1' && n <= '9' && n - '0' <= m.groupCount()) {
+                          String g = m.group(n - '0');
+                          if (g != null) s.append(g);
+                          i++;
+                      } else s.append(c);
+                  }
+                  return s.toString();
+              }
+
+              /** Birinchi mosdan oxirgisigacha bo'lgan qismning yangi matni: bekor qilish bitta qadam bo'ladi. */
+              static String replaced(CharSequence text, List<Hit> hits) {
+                  StringBuilder s = new StringBuilder();
+                  int at = hits.get(0).from;
+                  for (Hit h : hits) {
+                      s.append(text, at, h.from).append(h.with);
+                      at = h.to;
+                  }
+                  return s.toString();
+              }
+
+              /** pos dan boshlab birinchi mos; bo'lmasa boshidagisi. */
+              static int next(List<Hit> hits, int pos) {
+                  for (int i = 0; i < hits.size(); i++) if (hits.get(i).from >= pos) return i;
+                  return hits.isEmpty() ? -1 : 0;
+              }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/FindBar.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.text.*;
+          import android.view.*;
+          import android.view.inputmethod.*;
+          import android.widget.*;
+          import java.util.*;
+          import java.util.regex.*;
+
+          /** Pastdan chiqadigan qidirish va almashtirish oynasi. Muharrir ustida ochiq qoladi, topilganlar ko'rinib turadi. */
+          final class FindBar {
+              private static final int RED = 0xffff453a;
+              private final MainActivity m;
+              private final Ui ui;
+              private final Editor ed;
+              private final ScrollView pane;
+              private final View keys;
+              final LinearLayout view;
+              private final EditText query, with;
+              private final TextView count, one, every, scoped;
+              private final ImageView up, down;
+              private final Runnable search = this::search;
+              private boolean exact, word, regex, inside, shown, jump;
+              private List<Find.Hit> hits = new ArrayList<>();
+              private int now = -1, anchor, turn, version = -1;
+
+              FindBar(MainActivity m, Editor ed, ScrollView pane, View keys) {
+                  this.m = m;
+                  this.ed = ed;
+                  this.pane = pane;
+                  this.keys = keys;
+                  ui = m.ui;
+                  view = ui.column();
+                  view.setVisibility(View.GONE);
+                  view.setClickable(true);
+                  android.graphics.drawable.GradientDrawable back = ui.round(Ui.t[1], 22);
+                  float r = ui.dp(22);
+                  back.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+                  view.setBackground(back);
+                  view.setElevation(ui.dp(12));
+                  view.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(12));
+
+                  LinearLayout head = ui.column();
+                  View grab = new View(m);
+                  grab.setBackground(ui.round(Ui.t[8], 3));
+                  LinearLayout.LayoutParams g = ui.margins(ui.dp(38), ui.dp(5), 0, 0, 0, 4);
+                  g.gravity = Gravity.CENTER_HORIZONTAL;
+                  head.addView(grab, g);
+                  LinearLayout top = ui.row();
+                  top.addView(ui.bold(L.t("find"), 17, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
+                  ImageView close = ui.icon(R.drawable.ic_close, Ui.t[7], Ui.t[0], this::close);
+                  close.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+                  close.setBackground(ui.press(Ui.t[0], 16));
+                  top.addView(close, ui.dp(32), ui.dp(32));
+                  head.addView(top);
+                  pullDown(head);
+                  view.addView(head, ui.margins(-1, -2, 0, 0, 0, 10));
+
+                  LinearLayout a = ui.row();
+                  LinearLayout box = ui.row();
+                  box.setBackground(ui.round(Ui.t[0], 12));
+                  box.setPadding(ui.dp(10), 0, ui.dp(10), 0);
+                  box.addView(ui.image(R.drawable.ic_search, Ui.t[7]), ui.dp(18), ui.dp(18));
+                  query = field(L.t("find_what"));
+                  query.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+                  query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+                  query.setOnEditorActionListener((v, id, e) -> { if (e == null || e.getAction() == KeyEvent.ACTION_DOWN) step(1); return true; });
+                  box.addView(query, new LinearLayout.LayoutParams(0, ui.dp(42), 1));
+                  count = ui.text("", 13, Ui.t[7]);
+                  box.addView(count);
+                  a.addView(box, new LinearLayout.LayoutParams(0, ui.dp(42), 1));
+                  up = ui.icon(R.drawable.ic_up, Ui.t[3], Ui.t[0], () -> step(-1));
+                  down = ui.icon(R.drawable.ic_down, Ui.t[3], Ui.t[0], () -> step(1));
+                  a.addView(up, ui.margins(ui.dp(42), ui.dp(42), 8, 0, 0, 0));
+                  a.addView(down, ui.margins(ui.dp(42), ui.dp(42), 6, 0, 0, 0));
+                  view.addView(a);
+
+                  with = field(L.t("find_with"));
+                  with.setBackground(ui.round(Ui.t[0], 12));
+                  with.setPadding(ui.dp(12), 0, ui.dp(12), 0);
+                  with.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+                  view.addView(with, ui.margins(-1, ui.dp(42), 0, 8, 0, 0));
+
+                  LinearLayout chips = ui.row();
+                  chip(chips, "Aa", L.t("find_case"), () -> exact = !exact, () -> exact);
+                  chip(chips, L.t("find_word"), L.t("find_word"), () -> word = !word, () -> word);
+                  chip(chips, ".*", L.t("find_regex"), () -> regex = !regex, () -> regex);
+                  scoped = chip(chips, L.t("find_scope"), L.t("find_scope"), () -> inside = !inside, () -> inside);
+                  HorizontalScrollView hs = new HorizontalScrollView(m);
+                  hs.setHorizontalScrollBarEnabled(false);
+                  hs.addView(chips);
+                  view.addView(hs, ui.margins(-1, -2, 0, 10, 0, 0));
+
+                  LinearLayout b = ui.row();
+                  one = button(L.t("find_one"), Ui.t[3], this::replace);
+                  every = button(L.t("find_all"), RED, this::ask);
+                  b.addView(one, new LinearLayout.LayoutParams(0, ui.dp(44), 1));
+                  LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, ui.dp(44), 1);
+                  second.leftMargin = ui.dp(8);
+                  b.addView(every, second);
+                  view.addView(b, ui.margins(-1, -2, 0, 10, 0, 0));
+
+                  TextWatcher typed = new TextWatcher() {
+                      public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
+                      public void onTextChanged(CharSequence s, int x, int y, int z) { }
+                      public void afterTextChanged(Editable s) { later(); }
+                  };
+                  query.addTextChangedListener(typed);
+                  with.addTextChangedListener(typed);
+              }
+
+              private EditText field(String hint) {
+                  EditText e = new EditText(m);
+                  e.setHint(hint);
+                  e.setSingleLine();
+                  e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                  e.setTextSize(15);
+                  e.setTypeface(ui.font(false));
+                  e.setTextColor(Ui.t[2]);
+                  e.setHintTextColor(Ui.t[7]);
+                  e.setBackground(null);
+                  return e;
+              }
+
+              private TextView button(String s, int color, Runnable run) {
+                  TextView v = ui.bold(s, 14.5f, color);
+                  v.setGravity(Gravity.CENTER);
+                  v.setSingleLine();
+                  v.setEllipsize(TextUtils.TruncateAt.END);
+                  v.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+                  v.setBackground(ui.press(Ui.t[0], 12));
+                  v.setOnClickListener(x -> run.run());
+                  return v;
+              }
+
+              private TextView chip(LinearLayout into, String s, String about, Runnable flip, java.util.function.BooleanSupplier on) {
+                  TextView v = ui.text(s, 13.5f, Ui.t[2]);
+                  v.setGravity(Gravity.CENTER);
+                  v.setMinWidth(ui.dp(44));
+                  v.setPadding(ui.dp(12), 0, ui.dp(12), 0);
+                  v.setContentDescription(about);
+                  Runnable paint = () -> {
+                      v.setSelected(on.getAsBoolean());
+                      v.setTextColor(on.getAsBoolean() ? Ui.on() : Ui.t[2]);
+                      v.setBackground(ui.press(on.getAsBoolean() ? Ui.t[3] : Ui.t[0], 16));
+                  };
+                  paint.run();
+                  v.setTag(paint);
+                  v.setOnClickListener(x -> { flip.run(); paint.run(); later(); });
+                  into.addView(v, ui.margins(-2, ui.dp(32), 0, 0, 8, 0));
+                  return v;
+              }
+
+              /** Sarlavhani pastga tortib yopish. */
+              private void pullDown(View head) {
+                  float[] y = new float[1];
+                  head.setOnTouchListener((v, e) -> {
+                      if (e.getActionMasked() == MotionEvent.ACTION_DOWN) y[0] = e.getRawY();
+                      else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) view.setTranslationY(Math.max(0, e.getRawY() - y[0]));
+                      else if (view.getTranslationY() > ui.dp(50)) close();
+                      else view.animate().translationY(0).setDuration(150);
+                      return true;
+                  });
+              }
+
+              boolean isOpen() { return shown; }
+
+              void open() {
+                  int a = Math.max(0, ed.getSelectionStart()), b = Math.max(0, ed.getSelectionEnd());
+                  String sel = ed.getText().subSequence(Math.min(a, b), Math.max(a, b)).toString();
+                  anchor = Math.min(a, b);
+                  ed.scope(Math.min(a, b), Math.max(a, b));
+                  boolean lines = sel.contains("\n") || sel.length() > 100;
+                  inside = lines;
+                  scoped.setVisibility(sel.isEmpty() ? View.GONE : View.VISIBLE);
+                  ((Runnable) scoped.getTag()).run();
+                  if (!sel.isEmpty() && !lines) query.setText(sel);
+                  shown = jump = true;
+                  if (m.drawer != null) m.drawer.keys = view;   // oynani surish yon panelni ochmasin
+                  keys.setVisibility(View.GONE);
+                  view.setVisibility(View.VISIBLE);
+                  view.setTranslationY(ui.dp(260));
+                  view.animate().translationY(0).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator());
+                  query.requestFocus();
+                  query.selectAll();
+                  view.post(() -> keyboard().showSoftInput(query, 0));
+                  search();
+              }
+
+              private InputMethodManager keyboard() { return (InputMethodManager) m.getSystemService(android.content.Context.INPUT_METHOD_SERVICE); }
+
+              void close() {
+                  if (!shown) return;
+                  shown = false;
+                  if (m.drawer != null) m.drawer.keys = keys;
+                  turn++;
+                  ed.removeCallbacks(search);
+                  keyboard().hideSoftInputFromWindow(view.getWindowToken(), 0);
+                  if (now >= 0 && version == ed.version) ed.setSelection(hits.get(now).from, hits.get(now).to);
+                  ed.mark(null, -1);
+                  ed.requestFocus();
+                  view.animate().translationY(view.getHeight()).setDuration(180).withEndAction(() -> {
+                      if (shown) return;
+                      view.setVisibility(View.GONE);
+                      keys.setVisibility(View.VISIBLE);
+                  });
+              }
+
+              /** Muharrirda yozilganda: natija yangilanadi, lekin ekran surilmaydi. */
+              void edited() {
+                  later();
+                  jump = false;
+              }
+
+              private void later() {
+                  if (!shown) return;
+                  jump = true;
+                  ed.removeCallbacks(search);
+                  ed.postDelayed(search, 120);
+              }
+
+              private void search() {
+                  if (!shown) return;
+                  int id = ++turn, at = ed.version;
+                  String q = query.getText().toString(), w = with.getText().toString();
+                  if (q.isEmpty()) { result(new ArrayList<>(), at, ""); return; }
+                  Pattern p;
+                  try { p = Find.pattern(q, exact, word, regex); }
+                  catch (PatternSyntaxException e) { result(new ArrayList<>(), at, L.t("find_bad")); return; }
+                  String text = ed.getText().toString();
+                  boolean rx = regex;
+                  int a = inside ? Math.min(ed.scopeFrom, text.length()) : 0, b = inside ? Math.min(ed.scopeTo, text.length()) : text.length();
+                  // murakkab ifoda uzoq ishlashi mumkin: ekran qotmasin
+                  Thread t = new Thread(() -> {
+                      List<Find.Hit> found;
+                      try { found = Find.all(text, p, w, rx, a, Math.max(a, b)); }
+                      catch (RuntimeException | StackOverflowError e) { found = null; }
+                      List<Find.Hit> got = found;
+                      ed.post(() -> {
+                          if (id == turn && shown) result(got == null ? new ArrayList<>() : got, at, got == null ? L.t("find_bad") : null);
+                      });
+                  });
+                  t.setDaemon(true);
+                  t.start();
+              }
+
+              private void result(List<Find.Hit> found, int at, String note) {
+                  hits = found;
+                  version = at;
+                  now = Find.next(hits, anchor);
+                  boolean bad = L.t("find_bad").equals(note);
+                  count.setTextColor(bad || note == null && hits.isEmpty() ? RED : Ui.t[7]);
+                  if (note != null) count.setText(note);
+                  paint();
+                  if (now >= 0 && jump) reveal();
+              }
+
+              private void paint() {
+                  if (now >= 0) count.setText((now + 1) + "/" + hits.size() + (hits.size() == Find.LIMIT ? "+" : ""));
+                  else if (query.length() > 0 && !L.t("find_bad").contentEquals(count.getText())) count.setText("0");
+                  for (View v : new View[]{up, down, one, every}) {
+                      v.setEnabled(now >= 0);
+                      v.setAlpha(now >= 0 ? 1 : 0.4f);
+                  }
+                  ed.mark(hits, now);
+              }
+
+              private boolean fresh() {
+                  if (now >= 0 && version == ed.version) return true;
+                  later();
+                  return false;
+              }
+
+              private void step(int by) {
+                  if (!fresh()) return;
+                  now = (now + by + hits.size()) % hits.size();
+                  anchor = hits.get(now).from;
+                  paint();
+                  reveal();
+              }
+
+              private void reveal() {
+                  Layout l = ed.getLayout();
+                  if (l == null) return;
+                  int y = l.getLineTop(l.getLineForOffset(Math.min(ed.length(), hits.get(now).from)));
+                  pane.post(() -> {
+                      int h = pane.getHeight(), s = pane.getScrollY();
+                      if (y < s + ui.dp(20) || y > s + h - ui.dp(60)) pane.smoothScrollTo(0, Math.max(0, y - h / 3));
+                  });
+              }
+
+              private void replace() {
+                  if (!fresh()) return;
+                  Find.Hit h = hits.get(now);
+                  anchor = h.from + h.with.length();
+                  ed.insert(h.from, h.to, h.with, h.with.length());
+                  jump = true;
+                  ed.removeCallbacks(search);
+                  search();
+              }
+
+              private void ask() {
+                  if (!fresh()) return;
+                  int n = hits.size();
+                  List<Find.Hit> all = hits;
+                  int at = version;
+                  ui.danger(L.t("find_all"), n + " " + L.t("find_sure"), L.t("find_one"), () -> {
+                      if (at != ed.version) { later(); return; }
+                      String s = Find.replaced(ed.getText(), all);
+                      int from = all.get(0).from;
+                      ed.insert(from, all.get(all.size() - 1).to, s, 0);
+                      anchor = from;
+                      jump = true;
+                      ed.removeCallbacks(search);
+                      search();
+                      m.success(L.t("find_done"), n + " " + L.t("find_places"));
+                  });
               }
           }
           END_OF_FILE
