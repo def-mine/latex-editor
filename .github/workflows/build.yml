@@ -28,8 +28,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 18
-                  versionName '0.18'
+                  versionCode 19
+                  versionName '0.19'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -697,6 +697,13 @@ jobs:
                   a("all", "Hammasi", "All", "Все");
                   a("search_color", "Masalan: blue, Apricot, #FF8000", "e.g. blue, Apricot, #FF8000", "Например: blue, Apricot");
                   a("all_colors", "Barcha ranglar", "All colors", "Все цвета");
+                  a("add_project", "Proyektga qo‘shish", "Add to project", "В проект");
+                  a("name_needed", "Avval rangga nom bering", "Name the color first", "Сначала назовите цвет");
+                  a("name_rule", "Faqat lotin harflari va raqamlar, harf bilan boshlansin", "Latin letters and digits only, start with a letter", "Только латиница и цифры, начинать с буквы");
+                  a("name_builtin", "Bu nom LaTeXda band", "This name already exists in LaTeX", "Это имя занято в LaTeX");
+                  a("name_saved", "Bu nom saqlangan boshqa rangda bor", "Another saved color has this name", "Это имя у другого цвета");
+                  a("name_project", "Bu nom proyektda band", "Already defined in this project", "Уже определено в проекте");
+                  a("in_project", "Preambulaga qo‘shildi", "Added to preamble", "Добавлено в преамбулу");
                   a("no_camera", "Kamerani ochib bo‘lmadi", "Camera unavailable", "Камера недоступна");
                   a("add_color", "Saqlash", "Add color", "Сохранить");
                   a("color_saved", "Saqlandi", "Saved", "Сохранено");
@@ -2076,7 +2083,7 @@ jobs:
                   {0xff1a1b26, 0xff24283b, 0xffc0caf5, 0xff7aa2f7, 0xffbb9af7, 0xff6b739c, 0xffff9e64, 0xff5b6287, 0xff2f344d},
                   {0xff282a36, 0xff343746, 0xfff8f8f2, 0xffa478e8, 0xffff79c6, 0xff7080b0, 0xfff1fa8c, 0xff6272a4, 0xff44475a},
                   {0xff04202a, 0xff0a303d, 0xffe0f7fa, 0xff0fa3b1, 0xff5ee6d0, 0xff5f8f99, 0xffffd166, 0xff4f7c87, 0xff12424f},
-                  {0xff000000, 0xff141414, 0xfff2f2f2, 0xff8ac6ff, 0xff8ac6ff, 0xff7a7a7a, 0xffffb86b, 0xff8a8a8a, 0xff2a2a2a},
+                  {0xff000000, 0xff141414, 0xfff2f2f2, 0xff00c6ff, 0xff00c6ff, 0xff7a7a7a, 0xffffb86b, 0xff8a8a8a, 0xff2a2a2a},
                   {0xfff1faf8, 0xffffffff, 0xff12332f, 0xff0d9488, 0xff0f6e8c, 0xff6b8a86, 0xffb45309, 0xff90aca8, 0xffd6ede8}};
               static int[] t = THEMES[1];
 
@@ -4238,6 +4245,7 @@ jobs:
                   own.addView(top);
                   own.addView(ui.line());
                   EditText label = field("", L.t("color_name"));
+                  ColorKit.nameInput(label);
                   own.addView(label);
                   own.addView(ui.line());
                   TextView save = ui.bold(L.t("save_color"), 15, Ui.t[3]);
@@ -4294,6 +4302,10 @@ jobs:
                       String c = resolve(code.getText().toString());
                       if (c == null) { m.toast(L.t("bad_color")); return; }
                       String n = label.getText().toString().replaceAll("[\t\n]", " ").trim();
+                      if (!n.isEmpty()) {
+                          String error = new ColorKit(m).nameError(n, c);
+                          if (error != null) { m.toast(L.t(error)); return; }
+                      }
                       if (n.isEmpty()) n = c;
                       List<String[]> all = saved();
                       String key = n;
@@ -5320,6 +5332,76 @@ jobs:
                   stack.clear();
               }
 
+              /** Nom maydoni: bo'sh joy va maxsus belgilar kiritilmaydi. */
+              static void nameInput(EditText e) {
+                  e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                          | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                          | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                  e.setFilters(new android.text.InputFilter[]{(src, from, to, dest, a, b) -> {
+                      String in = src.subSequence(from, to).toString(), ok = in.replaceAll("[^A-Za-z0-9]", "");
+                      return ok.equals(in) ? null : ok;
+                  }, new android.text.InputFilter.LengthFilter(32)});
+              }
+
+              private java.io.File mainFile() { return new java.io.File(m.project, "main.tex"); }
+
+              /** main.tex matni (ochiq bo'lsa, muharrirdagisi). */
+              private String mainText() throws java.io.IOException {
+                  java.io.File main = mainFile();
+                  if (m.editor != null && main.equals(m.current)) return m.editor.getText().toString();
+                  return new String(java.nio.file.Files.readAllBytes(main.toPath()), "UTF-8");
+              }
+
+              /** Proyektda shu nom bilan aniqlangan rang qatori; yo'q bo'lsa null. */
+              private String defined(String name) {
+                  try {
+                      java.util.regex.Matcher x = java.util.regex.Pattern.compile(
+                              "(?im)^[^%\\n]*\\\\(definecolor|providecolor|colorlet)\\s*(\\[[^\\]]*\\])?\\s*\\{"
+                                      + java.util.regex.Pattern.quote(name) + "\\}.*$").matcher(mainText());
+                      return x.find() ? x.group() : null;
+                  } catch (java.io.IOException e) { return null; }
+              }
+
+              /** Nom yaroqsiz bo'lsa sababi (L kaliti), aks holda null. */
+              String nameError(String name, String expr) {
+                  if (name.isEmpty()) return "name_needed";
+                  if (!name.matches("[A-Za-z][A-Za-z0-9]*")) return "name_rule";
+                  if (Palette.find(name) != null) return "name_builtin";
+                  for (String[] p : Saved.list(m.prefs))
+                      if (p[0].equalsIgnoreCase(name) && !p[1].equalsIgnoreCase(expr)) return "name_saved";
+                  return null;
+              }
+
+              /** Preambulaga \\definecolor qo'shadi. */
+              private void addToProject(String name, String expr) {
+                  String hex = Palette.hex(value(expr)).substring(1);
+                  String old = defined(name);
+                  if (old != null) {
+                      m.toast(L.t("name_project"));
+                      return;
+                  }
+                  m.need("xcolor");
+                  try {
+                      String s = mainText(), line = "\\definecolor{" + name + "}{HTML}{" + hex + "}\n";
+                      int at = s.indexOf("\\begin{document}");
+                      if (at < 0) {
+                          // preambulasiz fayl: oxirgi \\usepackage qatoridan keyin
+                          java.util.regex.Matcher x = java.util.regex.Pattern.compile(
+                                  "(?m)^[ \\t]*\\\\(usepackage|definecolor)\\b.*(\\n|$)").matcher(s);
+                          at = 0;
+                          while (x.find()) at = x.end();
+                          if (at > 0 && s.charAt(at - 1) != '\n') line = "\n" + line;
+                      }
+                      if (m.editor != null && mainFile().equals(m.current)) {
+                          int cursor = m.editor.getSelectionStart();
+                          m.editor.getText().insert(at, line);
+                          if (cursor >= at) m.editor.setSelection(cursor + line.length());
+                      } else java.nio.file.Files.write(mainFile().toPath(),
+                              (s.substring(0, at) + line + s.substring(at)).getBytes("UTF-8"));
+                      m.toast(L.t("in_project") + ": " + name);
+                  } catch (java.io.IOException e) { m.toast(e.toString()); }
+              }
+
               GradientDrawable swatch(int c, float radius) {
                   GradientDrawable g = ui.round(c, Math.round(radius));
                   g.setStroke(Math.max(1, ui.dp(0.7f)), 0x30888888);
@@ -5405,6 +5487,7 @@ jobs:
                   EditText label = new EditText(m);
                   label.setHint(L.t("color_name"));
                   label.setSingleLine();
+                  nameInput(label);
                   label.setTextSize(15);
                   label.setTypeface(ui.font(false));
                   label.setTextColor(Ui.t[2]);
@@ -5413,12 +5496,22 @@ jobs:
                   label.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
                   if (saved && !title.equals(expr)) label.setText(title);
                   content.addView(label, ui.margins(-1, -2, 0, 10, 0, 0));
+                  TextView warn = ui.text("", 12.5f, 0xffff453a);
+                  warn.setPadding(ui.dp(14), ui.dp(5), ui.dp(14), 0);
+                  content.addView(warn);
+                  String first = label.getText().toString();
+                  String bad = first.isEmpty() ? null : nameError(first, expr);
+                  if (bad == null) warn.setVisibility(View.GONE);
+                  else warn.setText(L.t(bad));
                   // saqlangan rangning nomi yozilishi bilan yangilanadi
                   label.addTextChangedListener(new android.text.TextWatcher() {
                       public void beforeTextChanged(CharSequence t, int a, int b, int n) { }
                       public void onTextChanged(CharSequence t, int a, int b, int n) { }
                       public void afterTextChanged(android.text.Editable t) {
-                          if (!Saved.has(m.prefs, expr)) return;
+                          String typed = t.toString(), error = typed.isEmpty() ? null : nameError(typed, expr);
+                          warn.setText(error == null ? "" : L.t(error));
+                          warn.setVisibility(error == null ? View.GONE : View.VISIBLE);
+                          if (error != null || !Saved.has(m.prefs, expr)) return;
                           Saved.add(m.prefs, t.toString(), expr);
                           big.setText(t.toString().trim().isEmpty() ? expr : t.toString());
                           if (changed != null) changed.run();
@@ -5426,7 +5519,11 @@ jobs:
                   });
                   mark.setOnClickListener(x -> {
                       if (Saved.has(m.prefs, expr)) Saved.remove(m.prefs, expr);
-                      else Saved.add(m.prefs, label.getText().toString(), expr);
+                      else {
+                          String n = label.getText().toString();
+                          if (!n.isEmpty() && nameError(n, expr) != null) { m.toast(L.t(nameError(n, expr))); return; }
+                          Saved.add(m.prefs, n, expr);
+                      }
                       fill(content, base, expr, changed);
                       if (changed != null) changed.run();
                   });
@@ -5465,8 +5562,24 @@ jobs:
                   }
 
                   LinearLayout buttons = ui.row();
-                  TextView save = pill(saved ? L.t("remove") : L.t("save_color"), Ui.t[1], Ui.t[3]);
-                  save.setOnClickListener(x -> mark.performClick());
+                  TextView save = pill(L.t("add_project"), Ui.t[1], Ui.t[3]);
+                  save.setOnClickListener(x -> {
+                      String n = label.getText().toString(), error = nameError(n, expr);
+                      if (error != null) {
+                          m.toast(L.t(error));
+                          label.requestFocus();
+                          return;
+                      }
+                      addToProject(n, expr);
+                  });
+                  // nom berilmaguncha tugma xira turadi
+                  Runnable state = () -> save.setAlpha(nameError(label.getText().toString(), expr) == null ? 1f : 0.4f);
+                  label.addTextChangedListener(new android.text.TextWatcher() {
+                      public void beforeTextChanged(CharSequence t, int a, int b, int n) { }
+                      public void onTextChanged(CharSequence t, int a, int b, int n) { }
+                      public void afterTextChanged(android.text.Editable t) { state.run(); }
+                  });
+                  state.run();
                   TextView use = pill(L.t("use_color"), Ui.t[3], 0xffffffff);
                   use.setOnClickListener(x -> insert(expr));
                   buttons.addView(save, new LinearLayout.LayoutParams(0, ui.dp(50), 1));
@@ -5567,8 +5680,7 @@ jobs:
                   bar.addView(ui.icon(R.drawable.ic_camera, Ui.t[3], Ui.t[1], this::camera));
                   root.addView(bar);
 
-                  TextView title = ui.text(L.t("colors"), 30, Ui.t[2]);
-                  title.setTypeface(m.getResources().getFont(R.font.lm_bold));
+                  TextView title = ui.bold(L.t("colors"), 32, Ui.t[2]);
                   title.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(10));
                   root.addView(title);
 
