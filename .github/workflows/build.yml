@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 25
-                  versionName '0.25'
+                  versionCode 27
+                  versionName '0.27'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -3022,8 +3022,13 @@ jobs:
                   if (shadow) o.append(",\n  drop fuzzy shadow");
                   if (style == SHADOW) {
             o.append(",\n  interior style={top color=").append(backExpr()).append(", bottom color=").append(lowExpr()).append("}");
-            if (titled)
-                o.append(",\n  underlay={\\begin{tcbclipframe}\\shade[top color=").append(mix(accent, grad ? 70 : 100, null))
+            if (titled && grad)
+                          o.append(",\n  underlay={\\begin{tcbclipframe}\\foreach \\i [evaluate=\\i as \\p using int(100-\\i*100/16)] in {0,...,15}")
+                                  .append("{\\shade[left color=").append(mix(accent, 70, "black")).append("!\\p!").append(backExpr())
+                                  .append(", right color=").append(mix(accent, 70, "white")).append("!\\p!").append(backExpr())
+                                  .append("] ([yshift=3pt-\\i*0.5pt]interior.north west) rectangle ([yshift=2.4pt-\\i*0.5pt]interior.north east);}\\end{tcbclipframe}}");
+                      else if (titled)
+                o.append(",\n  underlay={\\begin{tcbclipframe}\\shade[top color=").append(mix(accent, 100, null))
                         .append(", bottom color=").append(backExpr())
                         .append("] ([yshift=3pt]interior.north west) rectangle ([yshift=-5pt]interior.north east);\\end{tcbclipframe}}");
                   }
@@ -3118,6 +3123,12 @@ jobs:
               private static float[] corners(float r) { return new float[]{r, r, r, r}; }
 
               /** Lavhani (0, y) dan chizadi va balandligini qaytaradi. measure bo'lsa faqat o'lchaydi. */
+              private static int blend(int a, int b, float t) {
+                  int r = 0xff000000;
+                  for (int k = 0; k <= 16; k += 8) r |= Math.round((a >> k & 255) * (1 - t) + (b >> k & 255) * t) << k;
+                  return r;
+              }
+
               float draw(Pen p, float y, String text, boolean measure) {
                   float bp = barPt(), lw = rulePt(), bw = style == CORNER ? 0 : lw, r = arc(), inner = Math.max(0, r - bw);
                   int acc = shade(tex(accent)), bg = shade(backExpr()), fg = shade(inkExpr());
@@ -3148,7 +3159,8 @@ jobs:
                       }
                   }
                   if (style == SHADOW && titled)
-            p.fade(bw, iy - 3, w - 2 * bw, 8, corners(0), grad ? shade(mix(accent, 70, null)) : acc, bg & 0xffffff);
+            for (int i = 0; i < 16; i++)
+                  p.rect(bw, iy - 3 + i * 0.5f, w - 2 * bw, 0.6f, corners(0), blend(left, bg, i / 16f), blend(right, bg, i / 16f), false);
                   if (style == CORNER && lw > 0) {
             p.rect(0, by, 18, lw, corners(0), acc, acc, false);
             p.rect(0, by, lw, 18, corners(0), acc, acc, false);
@@ -3806,26 +3818,34 @@ jobs:
                   return null;
               }
 
-              private void preamble(String line) {
+              private int preamble(String line) {
                   try {
                       java.io.File main = new java.io.File(m.project, "main.tex");
                       String s = mainText();
-                      if (line.startsWith("\\tcbuselibrary") && s.contains(line.trim())) return;
+                      if (line.startsWith("\\tcbuselibrary") && s.contains(line.trim())) return 0;
                       int at = s.indexOf("\\begin{document}");
-                      if (at < 0) at = s.length();
+                      if (at < 0) {
+                      // \begin{document} bo'lmasa: oxirgi \usepackage qatoridan keyin
+                      java.util.regex.Matcher x = java.util.regex.Pattern.compile(
+                              "(?m)^[ \\t]*\\\\(documentclass|usepackage|usetikzlibrary|tcbuselibrary|definecolor)\\b.*(\\n|$)").matcher(s);
+                      at = 0;
+                      while (x.find()) at = x.end();
+                      if (at > 0 && s.charAt(at - 1) != '\n') line = "\n" + line;
+                  }
                       if (main.equals(m.current)) {
                           int cur = m.editor.getSelectionStart();
                           m.editor.getText().insert(at, line);
                           if (cur >= at) m.editor.setSelection(cur + line.length());
                       } else java.nio.file.Files.write(main.toPath(),
                               (s.substring(0, at) + line + s.substring(at)).getBytes("UTF-8"));
+                  return at + line.length();
                   } catch (java.io.IOException e) { m.fail(e.toString()); }
+                  return 0;
               }
 
               private void packages(Lavha b) {
                   m.need("tcolorbox");
                   if (b.style == Lavha.BEVEL) preamble("\\tcbuselibrary{vignette}\n");
-                  if (b.style == Lavha.CORNER) m.need("varwidth");
               }
 
               private void insert(String code, int cursor) {
@@ -3839,9 +3859,14 @@ jobs:
                   String error = check(n, false);
                   if (error != null) { m.toast(L.t(error)); return false; }
                   String begin = "\\begin{" + n + "}" + (b.titled ? "[{" + Lavha.escape(b.head()) + "}]" : "") + "\n" + inner.trim();
+                                    packages(b);
+                  int end = preamble(b.definition(n));
+                  if (new java.io.File(m.project, "main.tex").equals(m.current)) {
+                      int doc = m.editor.getText().toString().indexOf("\\begin{document}");
+                      if (doc >= 0) end = doc + "\\begin{document}".length();
+                      if (m.editor.getSelectionStart() < end) m.editor.setSelection(Math.min(end, m.editor.length()));
+                  }
                   insert(begin + "\n\\end{" + n + "}\n", begin.length());
-                  packages(b);
-                  preamble(b.definition(n));
                   m.success(L.t("lv_project"), n);
                   return true;
               }
@@ -3951,28 +3976,27 @@ jobs:
                   }
                   options.addView(colors);
 
-                  LinearLayout corners = card();
+                  LinearLayout corners = colors;
+              corners.addView(ui.line());
+              corners.addView(toggle(L.t("lv_shadow"), box.shadow, () -> box.shadow = !box.shadow));
               if (box.style != Lavha.BEVEL && box.style != Lavha.CORNER) {
+                  corners.addView(ui.line());
                   corners.addView(toggle(L.t("round"), box.round, () -> box.round = !box.round));
                   if (box.round) {
                       corners.addView(ui.line());
                       corners.addView(radius());
                   }
-                  corners.addView(ui.line());
-              }
-              corners.addView(toggle(L.t("lv_shadow"), box.shadow, () -> box.shadow = !box.shadow));
-              options.addView(corners);
+                  }
 
               if (box.style != Lavha.SHADOW) {
-              options.addView(new View(m), -1, ui.dp(12));
-              LinearLayout lines = card();
+              LinearLayout lines = colors;
+              lines.addView(ui.line());
               if (box.style != Lavha.BAR) lines.addView(step(L.t("rule_w"), box.rule, box.ruleMm, box.ruleMm ? 15 : 40, box.ruleMm ? 1 : 2,
                       v -> box.rule = v, u -> box.ruleMm = u));
               if (box.style == Lavha.BAR) {
                                     lines.addView(step(L.t("bar_w"), box.bar, box.barMm, box.barMm ? 60 : 160, box.barMm ? 5 : 10,
                           v -> box.bar = v, u -> box.barMm = u));
               }
-              options.addView(lines);
               }
 
               options.addView(new View(m), -1, ui.dp(12));
