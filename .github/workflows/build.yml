@@ -31,8 +31,8 @@ jobs:
                   applicationId 'uz.latex'
                   minSdk 30
                   targetSdk 34
-                  versionCode 21
-                  versionName '0.21'
+                  versionCode 22
+                  versionName '0.22'
               }
               def key = file('sign.p12')
               if (key.exists()) {
@@ -665,15 +665,28 @@ jobs:
                   a("bold_head", "Sarlavha qalin", "Bold header", "Жирный заголовок");
                   a("caption", "Jadval nomi (ixtiyoriy)", "Caption (optional)", "Подпись (необяз.)");
                   a("add_table", "Jadvalni qo‘shish", "Insert table", "Вставить");
+                  a("bar_w", "Chiziq eni", "Bar width", "Ширина полосы");
+                  a("rule_w", "Ramka qalinligi", "Border width", "Толщина рамки");
+                  a("lines", "Chiziqlar", "Lines", "Линии");
+                  a("grad", "Gradient", "Gradient", "Градиент");
+                  a("lv_letters", "Nomda faqat lotin harflari bo‘lsin", "Use Latin letters only", "Только латинские буквы");
+                  a("lv_name", "Lavha nomi", "Box name", "Имя блока");
+                  a("lv_save", "Saqlash", "Save", "Сохранить");
+                  a("lv_project", "Proyektga qo‘shish", "Add to project", "Добавить в проект");
+                  a("lv_hint", "Preambulaga qo‘shiladi", "Goes to the preamble", "Добавится в преамбулу");
+                  a("lv_saved", "Saqlangan lavhalar", "Saved boxes", "Сохранённые блоки");
+                  a("lv_none", "Hozircha bo‘sh", "Nothing yet", "Пока пусто");
+                  a("lv_taken", "Bu nom band", "Name is taken", "Имя занято");
+                  a("lv_del", "O‘chirish", "Delete", "Удалить");
                   a("lavha", "Lavha", "Box", "Блок");
                   a("add_lavha", "Lavhani qo‘shish", "Insert box", "Вставить");
                   a("style", "Dizayn", "Design", "Дизайн");
                   a("st0", "Klassik", "Header", "Шапка");
                   a("st1", "Chiziqli", "Accent bar", "Полоса");
-                  a("st2", "Karta", "Card", "Карточка");
-                  a("st3", "Yorliqli", "Label", "Ярлык");
-                  a("st4", "Yumshoq", "Soft", "Мягкий");
-                  a("st5", "Gradient", "Gradient", "Градиент");
+                  a("st2", "Yorliqli", "Label", "Ярлык");
+                  a("st3", "Soyali", "Shadow", "С тенью");
+                  a("st4", "Hajmli", "Raised", "Объёмный");
+                  a("st5", "Lenta", "Ribbon", "Лента");
                   a("heading", "Sarlavha", "Title", "Заголовок");
                   a("show_title", "Sarlavhani ko‘rsatish", "Show title", "Показать заголовок");
                   a("title_hint", "Sarlavha matni", "Title text", "Текст заголовка");
@@ -2878,11 +2891,16 @@ jobs:
               interface Pen {
                   /** r: yuqori chap, yuqori o'ng, pastki o'ng, pastki chap. left != right bo'lsa gradient. */
                   void rect(float x, float y, float w, float h, float[] r, int left, int right, boolean shadow);
+                  void fade(float x, float y, float w, float h, float[] r, int top, int bottom);
+                  void poly(int color, float... xy);
                   void text(String s, float x, float baseline, int color, boolean bold);
                   float width(String s, boolean bold);
               }
 
-              static final int HEADER = 0, BAR = 1, CARD = 2, PILL = 3, SOFT = 4, GRADIENT = 5;
+              static final int HEADER = 0, BAR = 1, PILL = 2, SHADOW = 3, BEVEL = 4, RIBBON = 5;
+              /** rule: 0.1 pt birlikda; bar: pt. */
+              int rule = 8, bar = 4;
+              boolean grad = false;
 
               /** 12 sm: ilovadagi PNG rejimi matn kengligi. */
               static final float W = 341.4f;
@@ -2938,14 +2956,28 @@ jobs:
                   return with == null ? e : e + "!" + with;
               }
 
-              private boolean solidTitle() { return style == HEADER || style == PILL || style == GRADIENT; }
+                  private boolean solidTitle() { return style != BAR; }
+              boolean gradable() { return titled && (style == HEADER || style == PILL || style == SHADOW || style == BEVEL); }
+
+              void preset(int n) {
+                  style = n;
+                  rule = new int[]{8, 0, 10, 0, 28, 6}[n];
+                  round = n != BEVEL;
+                  if (n == BEVEL) align = 1;
+              }
 
               String backExpr() {
                   if (back != null) return tex(back);
-                  return style == CARD || style == GRADIENT ? "white" : mix(accent, style == HEADER || style == PILL ? 5 : 8, null);
+                  return mix(accent, style == BAR ? 8 : style == BEVEL ? 10 : 5, null);
               }
 
-              String inkExpr() {
+              private String frameExpr() {
+                  return style == BEVEL ? mix(accent, 50, "black") : style == RIBBON ? "black!50" : tex(accent);
+              }
+
+              private String lowExpr() { return mix(accent, 50, "black!20"); }
+
+          String inkExpr() {
                   if (ink != null) return tex(ink);
                   if (solidTitle()) return light(color(accent)) ? "black!85" : "white";
                   return mix(accent, light(color(accent)) ? 55 : 80, "black");
@@ -2963,70 +2995,110 @@ jobs:
 
               private float arc() { return !round ? 0 : mm ? radius * 2.8453f : radius; }
 
-              private float rule() {
-                  return style == HEADER || style == GRADIENT ? 0.8f : style == CARD ? 0.6f : style == PILL ? 1f : 0;
-              }
-
               private static String num(float f) {
                   return f == Math.round(f) ? String.valueOf(Math.round(f)) : String.valueOf(Math.round(f * 100) / 100f);
               }
 
               // ---------- LaTeX ----------
 
-              String latex(String text) {
-                  float bw = rule(), r = arc();
-                  boolean attached = titled && style != PILL;
-                  boolean tight = style == BAR || style == SOFT;
+                  String options(String head) {
+                  float bw = rule / 10f, r = arc();
                   StringBuilder o = new StringBuilder("enhanced,\n  boxsep=0pt, left=12pt, right=12pt, bottom=8pt, top=")
-                          .append(titled && style == PILL ? "15pt" : attached && tight ? "2pt" : "8pt").append(",\n  ");
-                  if (tight) o.append("frame hidden, boxrule=0pt,");
-                  else o.append("boxrule=").append(num(bw)).append("pt,");
-                  o.append(r > 0 ? " arc=" + num(Math.max(0, r - bw)) + "pt, outer arc=" + num(r) + "pt" : " sharp corners");
+                          .append(titled && (style == PILL || style == RIBBON) ? "15pt" : titled && style == BAR ? "2pt" : "8pt");
+                  if (rule == 0) o.append(",\n  frame hidden, boxrule=0pt");
+                  else o.append(",\n  boxrule=").append(num(bw)).append("pt, colframe=").append(frameExpr());
+                  o.append(r > 0 ? ", arc=" + num(Math.max(0, r - bw)) + "pt, outer arc=" + num(r) + "pt" : ", sharp corners");
                   o.append(",\n  colback=").append(backExpr());
-                  if (!tight) {
-                      String frame = style == CARD ? "black!12" : style == GRADIENT ? mix(accent, 35, null) : tex(accent);
-                      o.append(", colframe=").append(frame);
-                  }
-                  if (style == CARD) o.append(",\n  drop fuzzy shadow");
-                  if (style == BAR)
+                  if (style == SHADOW)
+                      o.append(",\n  drop fuzzy shadow, interior style={top color=").append(backExpr())
+                              .append(", bottom color=").append(lowExpr()).append("}");
+                  if (style == BEVEL && rule > 0)
+                      o.append(",\n  underlay={\\tcbvignette{size=").append(num(bw)).append("pt, inside node=frame, raised color=")
+                              .append(frameExpr()).append("}}");
+                  if (style == BAR && bar > 0)
                       o.append(",\n  overlay={\\begin{tcbclipframe}\\fill[").append(tex(accent))
-                              .append("] (frame.south west) rectangle ([xshift=4pt]frame.north west);\\end{tcbclipframe}}");
-                  if (titled) {
-                      String halign = new String[]{"flush left", "center", "flush right"}[align];
-                      o.append(",\n  title={\\strut ").append(escape(title)).append("}, fonttitle=\\bfseries, coltitle=")
-                              .append(inkExpr());
-                      if (style == PILL) {
-                          o.append(",\n  attach boxed title to top ").append(new String[]{"left", "center", "right"}[align])
-                                  .append("={yshift=-\\tcboxedtitleheight/2")
-                                  .append(align == 0 ? ", xshift=10pt" : align == 2 ? ", xshift=-10pt" : "").append("},")
-                                  .append("\n  boxed title style={boxsep=0pt, left=10pt, right=10pt, top=3pt, bottom=3pt, boxrule=0pt, ")
-                                  .append(r > 0 ? "arc=" + num(Math.min(r, 10)) + "pt, outer arc=" + num(Math.min(r, 10)) + "pt"
-                                          : "sharp corners")
-                                  .append(", colback=").append(tex(accent)).append(", colframe=").append(tex(accent)).append("}");
-                      } else {
-                          o.append(", halign title=").append(halign)
-                                  .append(",\n  toptitle=").append(tight ? "7pt" : "5pt")
-                                  .append(", bottomtitle=").append(tight ? "0pt" : "5pt")
-                                  .append(", titlerule=").append(style == CARD ? "0.6pt" : "0pt");
-                          if (style == GRADIENT)
-                              o.append(",\n  title style={left color=").append(mix(accent, 70, "black"))
-                                      .append(", right color=").append(mix(accent, 70, null)).append("}");
-                          else
-                              o.append(", colbacktitle=").append(style == HEADER ? tex(accent) : backExpr());
-                      }
+                              .append("] (frame.south west) rectangle ([xshift=").append(bar)
+                              .append("pt]frame.north west);\\end{tcbclipframe}}");
+                  if (!titled) return o.toString();
+                  String side = new String[]{"left", "center", "right"}[align];
+                  String colors = "left color=" + mix(accent, 70, "black") + ", right color=" + mix(accent, 70, null);
+                  o.append(",\n  title={\\strut ").append(head).append("}, fonttitle=\\bfseries, coltitle=").append(inkExpr());
+                  if (style == PILL) {
+                      String a = r > 0 ? "arc=" + num(Math.min(r, 10)) + "pt, outer arc=" + num(Math.min(r, 10)) + "pt" : "sharp corners";
+                      o.append(",\n  attach boxed title to top ").append(side).append("={yshift=-\\tcboxedtitleheight/2")
+                              .append(align == 0 ? ", xshift=10pt" : align == 2 ? ", xshift=-10pt" : "")
+                              .append("},\n  boxed title style={boxsep=0pt, left=10pt, right=10pt, top=3pt, bottom=3pt, boxrule=0pt, ")
+                              .append(a).append(", colframe=").append(tex(accent)).append(", colback=").append(tex(accent));
+                      if (grad) o.append(", interior style={").append(colors).append("}");
+                      o.append("}");
+                  } else if (style == RIBBON) {
+                      o.append(", colbacktitle=").append(tex(accent)).append(",\n  attach boxed title to top ").append(side)
+                              .append("={").append(align == 0 ? "xshift=1cm, " : align == 2 ? "xshift=-1cm, " : "")
+                              .append("yshift*=1mm-\\tcboxedtitleheight},\n  varwidth boxed title*=-3cm,\n")
+                              .append("  boxed title style={interior engine=empty, frame code={\n")
+                              .append("    \\path[fill=tcbcolback!30!black] ([yshift=-1mm,xshift=-1mm]frame.north west) arc[start angle=0,end angle=180,radius=1mm]\n")
+                              .append("      ([yshift=-1mm,xshift=1mm]frame.north east) arc[start angle=180,end angle=0,radius=1mm];\n")
+                              .append("    \\path[left color=tcbcolback!60!black, right color=tcbcolback!60!black, middle color=tcbcolback!80!black]\n")
+                              .append("      ([xshift=-2mm]frame.north west) -- ([xshift=2mm]frame.north east)\n")
+                              .append("      [rounded corners=1mm]-- ([xshift=1mm,yshift=-1mm]frame.north east) -- (frame.south east)\n")
+                              .append("      -- (frame.south west) -- ([xshift=-1mm,yshift=-1mm]frame.north west) [sharp corners]-- cycle;}}");
+                  } else {
+                      boolean bare = style == BAR;
+                      o.append(", halign title=").append(new String[]{"flush left", "center", "flush right"}[align])
+                              .append(",\n  toptitle=").append(bare ? "7pt" : "5pt").append(", bottomtitle=")
+                              .append(bare ? "0pt" : "5pt").append(", titlerule=0pt, colbacktitle=")
+                              .append(bare ? backExpr() : tex(accent));
+                      if (gradable() && grad) o.append(",\n  title style={").append(colors).append("}");
                   }
+                  return o.toString();
+              }
+
+              String colorDefs() {
                   StringBuilder s = new StringBuilder();
                   for (String c : new String[]{accent, back, ink})
                       if (c != null && c.startsWith("#"))
                           s.append("\\definecolor{").append(tex(c)).append("}{HTML}{").append(tex(c).substring(2)).append("}\n");
-                  // oddiy matnda qator balandligi namunadagidek bo'lishi uchun \strut
-                  boolean plain = !text.trim().startsWith("\\") && !text.contains("\n\n");
-                  if (plain) o.append(",\n  before upper={\\strut}, after upper={\\strut}");
-                  return s.append("\\begin{tcolorbox}[").append(o).append("]\n").append(text.trim())
-                          .append("\n\\end{tcolorbox}\n").toString();
+                  return s.toString();
               }
 
-              static String escape(String s) {
+              String latex(String text) {
+                  String o = options(escape(title));
+                  if (!text.trim().startsWith("\\") && !text.contains("\n\n")) o += ",\n  before upper={\\strut}, after upper={\\strut}";
+                  return colorDefs() + "\\begin{tcolorbox}[" + o + "]\n" + text.trim() + "\n\\end{tcolorbox}\n";
+              }
+
+              /** Preambuladagi ta'rif: \\begin{nom}[Sarlavha]. */
+              String definition(String name) {
+                  return colorDefs() + "\\newtcolorbox{" + name + "}" + (titled ? "[1][{" + escape(title) + "}]" : "")
+                          + "{" + options("#1") + "}\n";
+              }
+
+              String pack() {
+                  return style + "," + align + "," + radius + "," + (round ? 1 : 0) + "," + (titled ? 1 : 0) + "," + (mm ? 1 : 0)
+                          + "," + rule + "," + bar + "," + (grad ? 1 : 0) + "\t" + accent + "\t" + (back == null ? "-" : back)
+                          + "\t" + (ink == null ? "-" : ink) + "\t" + title.replaceAll("[\t\n]", " ");
+              }
+
+              static Lavha unpack(String s) {
+                  String[] p = s.split("\t", -1), n = p[0].split(",");
+                  Lavha b = new Lavha();
+                  b.style = Integer.parseInt(n[0]);
+                  b.align = Integer.parseInt(n[1]);
+                  b.radius = Integer.parseInt(n[2]);
+                  b.round = n[3].equals("1");
+                  b.titled = n[4].equals("1");
+                  b.mm = n[5].equals("1");
+                  b.rule = Integer.parseInt(n[6]);
+                  b.bar = Integer.parseInt(n[7]);
+                  b.grad = n[8].equals("1");
+                  b.accent = p[1];
+                  b.back = p[2].equals("-") ? null : p[2];
+                  b.ink = p[3].equals("-") ? null : p[3];
+                  b.title = p[4];
+                  return b;
+              }
+
+          static String escape(String s) {
                   return s.replaceAll("(?<!\\\\)([&%#_])", "\\\\$1");
               }
 
@@ -3036,34 +3108,27 @@ jobs:
 
               /** Lavhani (0, y) dan chizadi va balandligini qaytaradi. measure bo'lsa faqat o'lchaydi. */
               float draw(Pen p, float y, String text, boolean measure) {
-                  float bw = rule(), r = arc(), inner = Math.max(0, r - bw);
-                  boolean tight = style == BAR || style == SOFT;
+                  float bw = rule / 10f, r = arc(), inner = Math.max(0, r - bw);
                   int acc = shade(tex(accent)), bg = shade(backExpr()), fg = shade(inkExpr());
-                  boolean pill = titled && style == PILL, attached = titled && style != PILL;
-                  float tt = tight ? 7 : 5, bt = tight ? 0 : 5, tr = style == CARD ? 0.6f : 0;
+                  boolean pill = titled && style == PILL, lenta = titled && style == RIBBON, attached = titled && !pill && !lenta;
+                  boolean bare = style == BAR;
+                  float tt = bare ? 7 : 5, bt = bare ? 0 : 5;
                   java.util.List<String> lines = attached ? wrap(p, title, w - 2 * bw - 2 * PAD) : null;
-                  float th = attached ? (lines == null ? LH : lines.size() * LH) : 0;
-                  float head = attached ? tt + th + bt + tr : 0;
-                  float top = pill ? 15 : attached && tight ? 2 : 8;
-                  float over = pill ? (LH + 6) / 2 : 0;
+                  float head = attached ? tt + lines.size() * LH + bt : 0;
+                  float top = pill || lenta ? 15 : attached && bare ? 2 : 8;
+                  float over = pill ? (LH + 6) / 2 : lenta ? 3 : 0;
                   float h = bw + head + top + LH + 8 + bw, by = y + over;
                   if (measure) return h + over;
 
-                  int frame = style == CARD ? shade("black!12") : style == GRADIENT ? shade(mix(accent, 35, null))
-                          : tight ? bg : acc;
-                  p.rect(0, by, w, h, corners(r), frame, frame, style == CARD);
-                  float iy = by + bw + head, ih = h - 2 * bw - head;
-                  float tl = attached ? 0 : inner;
-                  p.rect(bw, iy, w - 2 * bw, ih, new float[]{tl, tl, inner, inner}, bg, bg, false);
+                  int frame = rule == 0 ? bg : shade(frameExpr());
+                  p.rect(0, by, w, h, corners(r), frame, frame, style == SHADOW);
+                  float iy = by + bw + head, ih = h - 2 * bw - head, tl = attached ? 0 : inner;
+                  float[] low = {tl, tl, inner, inner};
+                  if (style == SHADOW) p.fade(bw, iy, w - 2 * bw, ih, low, bg, shade(lowExpr()));
+                  else p.rect(bw, iy, w - 2 * bw, ih, low, bg, bg, false);
+                  int left = grad ? shade(mix(accent, 70, "black")) : acc, right = grad ? shade(mix(accent, 70, null)) : acc;
                   if (attached) {
-                      float[] up = {inner, inner, 0, 0};
-                      int a = acc, b = acc;
-                      if (style == CARD || tight) a = b = bg;
-                      if (style == GRADIENT) {
-                          a = shade(mix(accent, 70, "black"));
-                          b = shade(mix(accent, 70, null));
-                      }
-                      p.rect(bw, by + bw, w - 2 * bw, tt + th + bt, up, a, b, false);
+                      p.rect(bw, by + bw, w - 2 * bw, head, new float[]{inner, inner, 0, 0}, bare ? bg : left, bare ? bg : right, false);
                       float room = w - 2 * bw - 2 * PAD, base = by + bw + tt + ASC;
                       for (String line : lines) {
                           float tw = p.width(line, true);
@@ -3071,22 +3136,36 @@ jobs:
                           base += LH;
                       }
                   }
-                  if (style == BAR) {
-                      // chap chiziq lavha burchagi bo'yicha qirqiladi
-                      if (r <= 4) p.rect(0, by, 4, h, new float[]{r, 0, 0, r}, acc, acc, false);
+                  if (style == BAR && bar > 0) {
+                      if (r <= bar) p.rect(0, by, bar, h, new float[]{r, 0, 0, r}, acc, acc, false);
                       else clipBar(p, by, h, Math.min(r, h / 2), acc);
                   }
+                  if (style == BEVEL && bw > 0) {
+                      float b = by + h;
+                      p.poly(0x66ffffff, 0, by, w, by, w - bw, by + bw, bw, by + bw);
+                      p.poly(0x40ffffff, 0, by, bw, by + bw, bw, b - bw, 0, b);
+                      p.poly(0x55000000, 0, b, bw, b - bw, w - bw, b - bw, w, b);
+                      p.poly(0x33000000, w, by, w, b, w - bw, b - bw, w - bw, by + bw);
+                  }
                   p.text(text, bw + PAD, iy + top + ASC, 0xff000000, false);
-                  if (pill) {
-                      float pw = p.width(title, true) + 20, ph = LH + 6;
-                      float x = align == 0 ? bw + 10 : align == 1 ? (w - pw) / 2 : w - bw - 10 - pw;
-                      p.rect(x, y, pw, ph, corners(Math.min(Math.min(r, 10), ph / 2)), acc, acc, false);
-                      p.text(title, x + 10, y + 3 + ASC, fg, true);
+                  if (pill || lenta) {
+                      float pw = p.width(title, true) + (lenta ? 28 : 20), ph = LH + 6;
+                      float side = lenta ? 28 : 10;
+                      float x = align == 0 ? bw + side : align == 1 ? (w - pw) / 2 : w - bw - side - pw;
+                      if (pill) p.rect(x, y, pw, ph, corners(Math.min(Math.min(r, 10), ph / 2)), left, right, false);
+                      else {
+                          int dark = shade(mix(accent, 30, "black")), mid = shade(mix(accent, 80, "black"));
+                          p.rect(x - 6, by - 3, 6, 6, corners(3), dark, dark, false);
+                          p.rect(x + pw, by - 3, 6, 6, corners(3), dark, dark, false);
+                          p.poly(mid, x - 6, by, x + pw + 6, by, x + pw + 3, by + 3, x + pw, y + ph + 2,
+                                  x, y + ph + 2, x - 3, by + 3);
+                      }
+                      p.text(title, x + (lenta ? 14 : 10), y + (lenta ? 5 : 3) + ASC, fg, true);
                   }
                   return h + over;
               }
 
-              private static java.util.List<String> wrap(Pen p, String s, float room) {
+          private static java.util.List<String> wrap(Pen p, String s, float room) {
                   java.util.List<String> out = new java.util.ArrayList<>();
                   String line = "";
                   for (String word : s.trim().split("\\s+")) {
@@ -3104,7 +3183,7 @@ jobs:
                   for (float d = 0; d < h; d += step) {
                       float e = Math.min(d + step / 2, h - d - step / 2);
                       float x = e >= r ? 0 : r - (float) Math.sqrt(Math.max(0, r * r - (r - e) * (r - e)));
-                      if (x < 4) p.rect(x, y + d, 4 - x, Math.min(step * 1.6f, h - d), corners(0), c, c, false);
+                      if (x < bar) p.rect(x, y + d, bar - x, Math.min(step * 1.6f, h - d), corners(0), c, c, false);
                   }
               }
           }
@@ -3172,7 +3251,28 @@ jobs:
                   canvas.drawPath(path, fill);
               }
 
-              public void text(String s, float x, float baseline, int color, boolean strong) {
+              public void fade(float x, float y, float w, float h, float[] r, int top, int bottom) {
+                  Path path = new Path();
+                  path.addRoundRect(new RectF(x, y, x + w, y + h),
+                          new float[]{r[0], r[0], r[1], r[1], r[2], r[2], r[3], r[3]}, Path.Direction.CW);
+                  fill.clearShadowLayer();
+                  fill.setColor(0xff000000);
+                  fill.setShader(new LinearGradient(x, y, x, y + h, top, bottom, Shader.TileMode.CLAMP));
+                  canvas.drawPath(path, fill);
+              }
+
+              public void poly(int color, float... p) {
+                  Path path = new Path();
+                  path.moveTo(p[0], p[1]);
+                  for (int i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]);
+                  path.close();
+                  fill.clearShadowLayer();
+                  fill.setShader(null);
+                  fill.setColor(color);
+                  canvas.drawPath(path, fill);
+              }
+
+          public void text(String s, float x, float baseline, int color, boolean strong) {
                   ink.setTypeface(strong ? bold : regular);
                   ink.setColor(color);
                   canvas.drawText(s, x, baseline, ink);
@@ -3209,7 +3309,9 @@ jobs:
               private LavhaView preview;
               private final List<LavhaView> thumbs = new ArrayList<>();
               private final List<Lavha> samples = new ArrayList<>();
-              private EditText title;
+              private EditText title, name;
+              private String inner = "Matn";
+              private Dialog window;
 
               LavhaDialog(MainActivity m) { this.m = m; ui = m.ui; }
 
@@ -3460,8 +3562,8 @@ jobs:
                   r.setBackground(ui.press(0, 0));
                   r.addView(ui.text(name, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
                   TextView v = ui.text(value == null ? L.t("auto") : nameOf(value), 14, Ui.t[7]);
-                  v.setTypeface(m.getResources().getFont(R.font.lm));
-                  v.setSingleLine();
+                  v.setTypeface(value == null ? ui.font(false) : m.getResources().getFont(R.font.lm));
+              v.setSingleLine();
                   v.setEllipsize(TextUtils.TruncateAt.END);
                   v.setMaxWidth(ui.dp(150));
                   v.setPadding(0, 0, ui.dp(8), 0);
@@ -3503,7 +3605,7 @@ jobs:
                           all.addView(r, ui.margins(-1, -2, 0, i == 0 ? 0 : 8, 0, 0));
                       }
                       Lavha s = new Lavha();
-                      s.style = i;
+                      s.preset(i);
                       s.title = "Aa";
                       sync(s);
                       LavhaView v = new LavhaView(m, s, 80, 7);
@@ -3521,7 +3623,7 @@ jobs:
                       t.setGravity(Gravity.CENTER);
                       t.setPadding(0, ui.dp(4), 0, 0);
                       tile.addView(t);
-                      tile.setOnClickListener(x -> { box.style = n; fill(); });
+                      tile.setOnClickListener(x -> { box.preset(n); fill(); });
                       r.addView(tile, new LinearLayout.LayoutParams(0, -2, 1));
                       ((LinearLayout.LayoutParams) tile.getLayoutParams()).setMargins(i % 3 == 0 ? 0 : ui.dp(8), 0, 0, 0);
                   }
@@ -3535,6 +3637,7 @@ jobs:
                   s.round = box.round;
                   s.radius = box.radius;
                   s.mm = box.mm;
+                  if (s.style == box.style) { s.rule = box.rule; s.bar = box.bar; s.grad = box.grad; }
               }
 
               private View alignment() {
@@ -3592,7 +3695,207 @@ jobs:
                   return r;
               }
 
-              private void fill() {
+              private View step(String label, String value, boolean less, boolean more, Consumer<Integer> set) {
+                  LinearLayout r = ui.row();
+                  r.setPadding(ui.dp(14), ui.dp(6), ui.dp(8), ui.dp(6));
+                  r.addView(ui.text(label, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
+                  TextView v = ui.bold(value, 16, Ui.t[3]);
+                  v.setPadding(0, 0, ui.dp(10), 0);
+                  r.addView(v);
+                  LinearLayout s = ui.row();
+                  s.setBackground(ui.round(Ui.t[0], 10));
+                  for (int i = 0; i < 2; i++) {
+                      int d = i == 0 ? -1 : 1;
+                      boolean ok = i == 0 ? less : more;
+                      ImageView b = ui.image(i == 0 ? R.drawable.ic_minus : R.drawable.ic_plus, ok ? Ui.t[2] : Ui.t[7]);
+                      b.setPadding(ui.dp(11), ui.dp(8), ui.dp(11), ui.dp(8));
+                      b.setOnClickListener(x -> { if (ok) { set.accept(d); fill(); } });
+                      s.addView(b, ui.dp(42), ui.dp(36));
+                  }
+                  r.addView(s);
+                  return r;
+              }
+
+              private TextView action(String s, Runnable run) {
+                  TextView v = ui.bold(s, 15, Ui.t[3]);
+                  v.setGravity(Gravity.CENTER);
+                  v.setBackground(ui.press(0, 0));
+                  v.setMinHeight(ui.dp(44));
+                  v.setOnClickListener(x -> run.run());
+                  return v;
+              }
+
+              private TextView hint() {
+                  TextView v = ui.text(L.t("lv_hint"), 12, Ui.t[7]);
+                  v.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), 0);
+                  return v;
+              }
+
+              private List<String[]> boxes() {
+                  List<String[]> out = new ArrayList<>();
+                  for (String line : m.prefs.getString("lavha_boxes", "").split("\n")) {
+                      String[] p = line.split("\t", 2);
+                      if (p.length == 2) out.add(p);
+                  }
+                  return out;
+              }
+
+              private void keep(List<String[]> all) {
+                  StringBuilder s = new StringBuilder();
+                  for (String[] p : all) s.append(p[0]).append('\t').append(p[1]).append('\n');
+                  m.prefs.edit().putString("lavha_boxes", s.toString()).apply();
+              }
+
+              private String mainText() throws java.io.IOException {
+                  java.io.File f = new java.io.File(m.project, "main.tex");
+                  return f.equals(m.current) ? m.editor.getText().toString()
+                          : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+              }
+
+              private boolean declared(java.io.File f, java.util.regex.Pattern p) throws java.io.IOException {
+                  java.io.File[] all = f.listFiles();
+                  if (all != null) {
+                      for (java.io.File x : all) if (declared(x, p)) return true;
+                      return false;
+                  }
+                  if (!f.getName().matches(".*\\.(tex|sty|cls)")) return false;
+                  String s = f.equals(m.current) ? m.editor.getText().toString()
+                          : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+                  return p.matcher(s).find();
+              }
+
+              /** Nom xatosi (L kaliti) yoki null. */
+              private String check(String n, boolean saving) {
+                  if (n.isEmpty()) return "name_needed";
+                  if (!n.matches("[A-Za-z]+")) return "lv_letters";
+                  if (java.util.Arrays.asList(("document abstract center flushleft flushright itemize enumerate description "
+                          + "figure table tabular equation align gather matrix pmatrix cases array minipage quote quotation "
+                          + "verse verbatim proof theorem lemma titlepage picture list trivlist tcolorbox tikzpicture frame "
+                          + "box section part chapter page text title author date item label ref input include par bf it rm "
+                          + "em small large huge tiny color left right line").split(" ")).contains(n)) return "lv_taken";
+                  if (saving) for (String[] p : boxes()) if (p[0].equalsIgnoreCase(n)) return "lv_taken";
+                  try {
+                      if (declared(m.project, java.util.regex.Pattern.compile("(?m)^[^%\n]*\\\\(re)?(newtcolorbox|newenvironment|"
+                              + "newcommand|newtheorem|def|NewTColorBox|DeclareTColorBox|NewDocumentEnvironment)[^\\{\\\\\n]*"
+                              + "(\\{\\s*)?\\\\?" + n + "(?![A-Za-z])"))) return "lv_taken";
+                  } catch (java.io.IOException e) { return null; }
+                  return null;
+              }
+
+              private void preamble(String line) {
+                  try {
+                      java.io.File main = new java.io.File(m.project, "main.tex");
+                      String s = mainText();
+                      if (line.startsWith("\\tcbuselibrary") && s.contains(line.trim())) return;
+                      int at = s.indexOf("\\begin{document}");
+                      if (at < 0) at = s.length();
+                      if (main.equals(m.current)) {
+                          int cur = m.editor.getSelectionStart();
+                          m.editor.getText().insert(at, line);
+                          if (cur >= at) m.editor.setSelection(cur + line.length());
+                      } else java.nio.file.Files.write(main.toPath(),
+                              (s.substring(0, at) + line + s.substring(at)).getBytes("UTF-8"));
+                  } catch (java.io.IOException e) { m.fail(e.toString()); }
+              }
+
+              private void packages(Lavha b) {
+                  m.need("tcolorbox");
+                  if (b.style == Lavha.BEVEL) preamble("\\tcbuselibrary{vignette}\n");
+                  if (b.style == Lavha.RIBBON) m.need("varwidth");
+              }
+
+              private void insert(String code, int cursor) {
+                  int a = Math.max(0, Math.min(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
+                  int b = Math.max(a, Math.max(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
+                  if (a > 0 && m.editor.getText().charAt(a - 1) != '\n') { code = "\n" + code; cursor++; }
+                  m.editor.insert(a, b, code, cursor);
+              }
+
+              private boolean toProject(Lavha b, String n) {
+                  String error = check(n, false);
+                  if (error != null) { m.toast(L.t(error)); return false; }
+                  String begin = "\\begin{" + n + "}" + (b.titled ? "[{" + Lavha.escape(b.title) + "}]" : "") + "\n" + inner.trim();
+                  insert(begin + "\n\\end{" + n + "}\n", begin.length());
+                  packages(b);
+                  preamble(b.definition(n));
+                  m.success(L.t("lv_project"), n);
+                  return true;
+              }
+
+              private Dialog sheet(String head, LinearLayout content) {
+                  LinearLayout panel = ui.column();
+                  panel.setBackground(ui.round(Ui.t[0], 22));
+                  panel.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(12));
+                  TextView h = ui.bold(head, 17, Ui.t[2]);
+                  h.setGravity(Gravity.CENTER);
+                  h.setPadding(0, 0, 0, ui.dp(12));
+                  panel.addView(h);
+                  ScrollView sv = new ScrollView(m);
+                  sv.addView(content);
+                  panel.addView(sv);
+                  LinearLayout wrap = ui.column();
+                  wrap.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
+                  wrap.addView(panel);
+                  return ui.window(wrap, Gravity.BOTTOM, -1);
+              }
+
+              private View paper(Lavha b) {
+                  LavhaView v = new LavhaView(m, b, Lavha.W, 9);
+                  FrameLayout f = new FrameLayout(m);
+                  f.setBackground(ui.round(-1, 14));
+                  f.addView(v);
+                  return f;
+              }
+
+              private void library(Dialog parent) {
+                  LinearLayout list = ui.column();
+                  Dialog d = sheet(L.t("lv_saved"), list);
+                  if (boxes().isEmpty()) list.addView(hintText(L.t("lv_none")));
+                  for (String[] p : boxes()) {
+                      View v = paper(Lavha.unpack(p[1]));
+                      v.setOnClickListener(x -> details(p[0], p[1], d, parent));
+                      ((FrameLayout) v).getChildAt(0).setClickable(false);
+                      list.addView(v, ui.margins(-1, -2, 0, 0, 0, 8));
+                  }
+              }
+
+              private TextView hintText(String s) {
+                  TextView v = ui.text(s, 14, Ui.t[7]);
+                  v.setGravity(Gravity.CENTER);
+                  v.setPadding(0, ui.dp(12), 0, ui.dp(12));
+                  return v;
+              }
+
+              private void details(String n, String data, Dialog list, Dialog parent) {
+                  Lavha b = Lavha.unpack(data);
+                  LinearLayout c = ui.column();
+                  Dialog d = sheet(n, c);
+                  c.addView(paper(b));
+                  TextView code = ui.text(b.definition(n), 12, Ui.t[7]);
+                  code.setTypeface(android.graphics.Typeface.MONOSPACE);
+                  code.setTextIsSelectable(true);
+                  code.setPadding(ui.dp(6), ui.dp(10), ui.dp(6), ui.dp(10));
+                  c.addView(code);
+                  LinearLayout k = card();
+                  k.addView(action(L.t("lv_project"), () -> {
+                      if (toProject(b, n)) { d.dismiss(); list.dismiss(); parent.dismiss(); }
+                  }));
+                  k.addView(ui.line());
+                  TextView del = action(L.t("lv_del"), () -> {
+                      List<String[]> all = boxes();
+                      all.removeIf(p -> p[0].equals(n));
+                      keep(all);
+                      d.dismiss();
+                      list.dismiss();
+                      library(parent);
+                  });
+                  del.setTextColor(0xffff453a);
+                  k.addView(del);
+                  c.addView(k);
+                  c.addView(hint());
+              }
+
+          private void fill() {
                   options.removeAllViews();
                   options.addView(header(L.t("style")));
                   options.addView(styles());
@@ -3604,6 +3907,10 @@ jobs:
                       head.addView(ui.line());
                       if (title.getParent() != null) ((ViewGroup) title.getParent()).removeView(title);
                       head.addView(title);
+                  if (box.gradable()) {
+                      head.addView(ui.line());
+                      head.addView(toggle(L.t("grad"), box.grad, () -> box.grad = !box.grad));
+                  }
                   }
                   options.addView(head);
                   if (box.titled) options.addView(alignment(), ui.margins(-1, -2, 0, 8, 0, 0));
@@ -3628,14 +3935,44 @@ jobs:
                       corners.addView(ui.line());
                       corners.addView(radius());
                   }
-                  options.addView(corners);
+                      options.addView(corners);
+
+              options.addView(header(L.t("lines")));
+              LinearLayout lines = card();
+              lines.addView(step(L.t("rule_w"), box.rule / 10f + " pt", box.rule > 0, box.rule < 40,
+                      v -> box.rule = Math.max(0, Math.min(40, box.rule + 2 * v))));
+              if (box.style == Lavha.BAR) {
+                  lines.addView(ui.line());
+                  lines.addView(step(L.t("bar_w"), box.bar + " pt", box.bar > 0, box.bar < 16, v -> box.bar += v));
+              }
+              options.addView(lines);
+
+              options.addView(header(L.t("lv_name")));
+              LinearLayout save = card();
+              if (name.getParent() != null) ((ViewGroup) name.getParent()).removeView(name);
+              save.addView(name);
+              save.addView(ui.line());
+              save.addView(action(L.t("lv_save"), () -> {
+                  String n = name.getText().toString(), error = check(n, true);
+                  if (error != null) { m.toast(L.t(error)); return; }
+                  List<String[]> all = boxes();
+                  all.add(0, new String[]{n, box.pack()});
+                  keep(all);
+                  m.success(L.t("lv_save"), n);
+              }));
+              save.addView(ui.line());
+              save.addView(action(L.t("lv_project"), () -> {
+                  if (toProject(box, name.getText().toString())) window.dismiss();
+              }));
+              options.addView(save);
+              options.addView(hint());
                   preview.refresh();
               }
 
               void show() {
                   int a = Math.max(0, Math.min(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
                   int b = Math.max(a, Math.max(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
-                  String inner = a < b ? m.editor.getText().subSequence(a, b).toString() : "Matn";
+                  inner = a < b ? m.editor.getText().subSequence(a, b).toString() : "Matn";
 
                   LinearLayout panel = ui.column();
                   panel.setBackground(ui.round(Ui.t[0], 22));
@@ -3653,12 +3990,16 @@ jobs:
                   paper.setClipToOutline(true);
                   paper.addView(preview);
                   panel.addView(paper);
+              TextView saved = action(L.t("lv_saved") + "  ›", () -> library(window));
+              panel.addView(saved);
 
-                  title = field(box.title, L.t("title_hint"));
+              title = field(box.title, L.t("title_hint"));
                   watch(title, s -> { box.title = s; preview.refresh(); });
 
-                  options = ui.column();
-                  options.setPadding(0, 0, 0, ui.dp(12));
+                  name = field("", L.t("lv_name"));
+              ColorKit.nameInput(name);
+              options = ui.column();
+              options.setPadding(0, 0, 0, ui.dp(12));
                   ScrollView sv = new ScrollView(m);
                   sv.addView(options);
                   panel.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1));
@@ -3671,7 +4012,7 @@ jobs:
                   wrap.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
                   wrap.addView(panel);
                   fill();
-                  Dialog d = ui.window(wrap, Gravity.CENTER, -1);
+                  Dialog d = window = ui.window(wrap, Gravity.CENTER, -1);
                   d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                   d.setCanceledOnTouchOutside(false);
                   TextView no = ui.text(L.t("cancel"), 16, Ui.t[3]), yes = ui.bold(L.t("add_lavha"), 16, Ui.t[3]);
@@ -3684,11 +4025,10 @@ jobs:
                   split.setBackgroundColor(Ui.t[8]);
                   buttons.addView(split, 1, new LinearLayout.LayoutParams(Math.max(1, ui.dp(0.6f)), ui.dp(48)));
                   no.setOnClickListener(x -> d.dismiss());
-                  yes.setOnClickListener(x -> {
+                      yes.setOnClickListener(x -> {
                       String code = box.latex(inner);
-                      if (a > 0 && m.editor.getText().charAt(a - 1) != '\n') code = "\n" + code;
-                      m.editor.insert(a, b, code, code.length());
-                      m.need("tcolorbox");
+                      insert(code, code.length());
+                      packages(box);
                       d.dismiss();
                   });
               }
@@ -4046,7 +4386,7 @@ jobs:
               /** Nom yaroqsiz bo'lsa sababi (L kaliti), aks holda null. */
               String nameError(String name, String expr) {
                   if (name.isEmpty()) return "name_needed";
-                  if (!name.matches("[A-Za-z][A-Za-z0-9]*")) return "name_rule";
+                  if (!name.matches("[A-Za-z][A-Za-z0-9]*")) return "lv_letters";
                   if (Palette.find(name) != null) return "name_builtin";
                   for (String[] p : Saved.list(m.prefs))
                       if (p[0].equalsIgnoreCase(name) && !p[1].equalsIgnoreCase(expr)) return "name_saved";
