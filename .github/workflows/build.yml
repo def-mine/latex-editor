@@ -831,6 +831,21 @@ jobs:
                       a("a_columns", "Ustunlar", "Columns", "Колонки");
                       a("a_table", "Jadval", "Table", "Таблица");
                       a("a_lavha", "Lavha", "Box", "Блок");
+                      a("a_list", "Ro‘yxat", "List", "Список");
+                      a("ls_add", "Ro‘yxatni qo‘shish", "Insert list", "Вставить");
+                      a("ls_type", "Raqamlash turi", "Numbering", "Нумерация");
+                      a("ls_form", "Yozilishi", "Format", "Формат");
+                      a("ls_mark", "Band belgisi", "Bullet", "Маркер");
+                      a("ls_box", "Boxga olish", "Box", "Рамка");
+                      a("ls_bold", "Qalin", "Bold", "Жирный");
+                      a("ls_italic", "Egri", "Italic", "Курсив");
+                      a("ls_body", "Matnga ham qo‘llash", "Apply to text too", "Также к тексту");
+                      a("ls_ink", "Yozuv rangi", "Text color", "Цвет текста");
+                      a("ls_border", "Box chegarasi", "Box border", "Цвет рамки");
+                      a("ls_fill", "Box ichi", "Box fill", "Заливка");
+                      a("ls_count", "Bandlar soni", "Items", "Пунктов");
+                      a("ls_start", "Boshlanish raqami", "Start at", "Начать с");
+                      a("ls_tight", "Ixcham (oraliqsiz)", "Compact", "Компактно");
                       a("a_theme", "Mavzu", "Theme", "Тема");
                       a("a_camera", "Kamera", "Camera", "Камера");
                       a("a_more", "Amallar", "Actions", "Действия");
@@ -1624,6 +1639,7 @@ jobs:
                       bar.addView(v, ui.margins(-2, ui.dp(40), 3, 0, 3, 0));
                   }
                   bar.addView(ui.icon(R.drawable.ic_columns, Ui.t[2], Ui.t[1], this::columns));
+                  bar.addView(ui.icon(R.drawable.ic_list, Ui.t[2], Ui.t[1], () -> new RoyxatDialog(this).show()));
                   bar.addView(ui.icon(R.drawable.ic_table, Ui.t[2], Ui.t[1], () -> new TableDialog(this).show()));
               bar.addView(ui.icon(R.drawable.ic_lavha, Ui.t[2], Ui.t[1], () -> new LavhaDialog(this).show()));
                   HorizontalScrollView h = new HorizontalScrollView(this);
@@ -3764,7 +3780,7 @@ jobs:
                   return (c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114 > 160000;
               }
 
-              private static String tex(String c) {
+              static String tex(String c) {
                   return c.startsWith("#") ? "lv" + c.substring(1).toUpperCase() : c;
               }
 
@@ -4146,8 +4162,8 @@ jobs:
               private static final String[] QUICK = {"blue!75!black", "teal", "green!60!black", "orange", "red!80!black",
                       "magenta!70!black", "violet", "black!75"};
 
-              private final MainActivity m;
-              private final Ui ui;
+              final MainActivity m;
+              final Ui ui;
               private final Lavha box = new Lavha();
               private LinearLayout options;
               private LavhaView preview;
@@ -4163,7 +4179,7 @@ jobs:
 
               // ---------- umumiy elementlar ----------
 
-              private LinearLayout card() {
+              LinearLayout card() {
                   LinearLayout c = ui.column();
                   c.setBackground(ui.round(Ui.t[1], 14));
                   c.setClipToOutline(true);
@@ -4192,7 +4208,7 @@ jobs:
                   });
               }
 
-              private View toggle(String name, boolean on, Runnable flip) {
+              View toggle(String name, boolean on, Runnable flip) {
                   LinearLayout r = ui.row();
                   r.setPadding(ui.dp(14), ui.dp(10), ui.dp(12), ui.dp(10));
                   r.addView(ui.text(name, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
@@ -4228,7 +4244,7 @@ jobs:
                   return f;
               }
 
-              private TextView header(String s) {
+              TextView header(String s) {
                   TextView v = ui.text(s.toUpperCase(), 12, Ui.t[7]);
                   v.setPadding(ui.dp(14), ui.dp(14), 0, ui.dp(6));
                   return v;
@@ -4403,7 +4419,7 @@ jobs:
                   });
               }
 
-              private View colorRow(String name, String value, int shown, boolean auto, Consumer<String> set) {
+              View colorRow(String name, String value, int shown, boolean auto, Consumer<String> set) {
                   LinearLayout r = ui.row();
                   r.setPadding(ui.dp(14), ui.dp(8), ui.dp(10), ui.dp(8));
                   r.setBackground(ui.press(0, 0));
@@ -4420,15 +4436,15 @@ jobs:
                   return r;
               }
 
-              private View quick() {
+              View quick(String current, Consumer<String> set) {
                   LinearLayout r = ui.row();
                   r.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(10));
                   List<String> all = new ArrayList<>();
                   for (String[] p : saved()) all.add(p[1]);
                   for (String c : QUICK) if (!all.contains(c)) all.add(c);
                   for (String c : all) {
-                      View v = dot(Lavha.color(c), c.equals(box.accent), ui.dp(36));
-                      v.setOnClickListener(x -> { box.accent = c; fill(); });
+                      View v = dot(Lavha.color(c), c.equals(current), ui.dp(36));
+                      v.setOnClickListener(x -> { set.accept(c); fill(); });
                       r.addView(v, ui.dp(36), ui.dp(36));
                   }
                   HorizontalScrollView h = new HorizontalScrollView(m);
@@ -4641,7 +4657,7 @@ jobs:
                   return null;
               }
 
-              private void preamble(String block, int rank) {
+              void preamble(String block, int rank) {
                   try {
                       java.io.File main = Store.main(m.project);
                       String s = mainText();
@@ -4656,7 +4672,7 @@ jobs:
                   if (b.style == Lavha.BEVEL) preamble("\\tcbuselibrary{vignette}\n", 0);
               }
 
-              private void insert(String code, int cursor) {
+              void insert(String code, int cursor) {
                   int a = Math.max(0, Math.min(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
                   int b = Math.max(a, Math.max(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
                   if (a > 0 && m.editor.getText().charAt(a - 1) != '\n') { code = "\n" + code; cursor++; }
@@ -4753,7 +4769,7 @@ jobs:
                   c.addView(k);
               }
 
-          private void fill() {
+          void fill() {
                   options.removeAllViews();
                   options.addView(new View(m), -1, ui.dp(12));
                   options.addView(styles());
@@ -4777,7 +4793,7 @@ jobs:
                   LinearLayout colors = card();
                   colors.addView(colorRow(L.t("main_color"), box.accent, Lavha.color(box.accent), false,
                           c -> box.accent = c));
-                  colors.addView(quick());
+                  colors.addView(quick(box.accent, c -> box.accent = c));
                   colors.addView(ui.line());
                   colors.addView(colorRow(L.t("back_color"), box.back, box.shownBack(), true, c -> box.back = c));
                   if (box.titled) {
@@ -4896,6 +4912,355 @@ jobs:
                       d.dismiss();
                   });
               }
+          }
+          END_OF_FILE
+      - name: Royxat
+        run: |
+          cat > app/src/main/res/drawable/ic_list.xml <<'END_OF_FILE'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:pathData="M9,6h11M9,12h11M9,18h11M4.5,6h0.01M4.5,12h0.01M4.5,18h0.01" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round"/>
+          </vector>
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/Royxat.java <<'END_OF_FILE'
+          package uz.latex;
+
+          /** Ro'yxat (itemize, enumerate + enumitem): sozlamalar va LaTeX kodi. */
+          class Royxat implements Cloneable {
+           /** namuna, LaTeX, paket */
+           static final String[][] MARKS = {
+            {"•","$\\bullet$"},{"–","\\textendash"},{"∗","$\\ast$"},{"·","$\\cdot$"},
+            {"○","$\\circ$"},{"■","$\\blacksquare$","amssymb"},{"□","$\\square$","amssymb"},{"▶\uFE0E","$\\blacktriangleright$","amssymb"},
+            {"▷","$\\triangleright$"},{"◆","$\\blacklozenge$","amssymb"},{"★","$\\bigstar$","amssymb"},{"✓","$\\checkmark$","amssymb"},
+            {"→","$\\rightarrow$"},{"⇒","$\\Rightarrow$"},{"➤","\\ding{228}","pifont"},{"✘","\\ding{56}","pifont"}};
+           static final String[] TYPES = {"\\arabic*","\\alph*","\\Alph*","\\roman*","\\Roman*"};
+           static final String[][] SHOWN = {{"1","2","3","4","5","6","7","8","9","10","11","12"},
+            {"a","b","c","d","e","f","g","h","i","j","k","l"},{"A","B","C","D","E","F","G","H","I","J","K","L"},
+            {"i","ii","iii","iv","v","vi","vii","viii","ix","x","xi","xii"},{"I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"}};
+           static final String[] FORMS = {"%.","%)","(%)","[%]","%"};
+           /** 0 - boxsiz, 1 - fcolorbox, qolganlari TikZ shakllari. */
+           static final String[] SHAPES = {"","","rectangle, rounded corners=3pt","circle",
+            "regular polygon, regular polygon sides=6","regular polygon, regular polygon sides=5","diamond","star","circle"};
+           static final int BOX = 1, BALL = 8;
+
+           boolean num, bold, italic, body, tight;
+           int mark, type, form, shape, count = 3, start = 1;
+           /** yozuv, chegara, fon; null - avtomatik */
+           String ink, border, fill;
+
+           Royxat copy() {
+            try { return (Royxat) clone(); } catch (CloneNotSupportedException e) { throw new AssertionError(e); }
+           }
+
+           /** Shakl ichida nuqta kerak emas. */
+           String form() { return FORMS[shape > 0 && form == 0 ? 4 : form]; }
+
+           String sample(int i) {
+            return num ? form().replace("%", SHOWN[type][Math.min(11, start - 1 + i)]) : MARKS[mark][0];
+           }
+
+           String border() { return border == null ? "black" : border; }
+
+           String fill() { return fill != null ? fill : shape == BALL ? "cyan!25" : "white"; }
+
+           private String style() {
+            return (ink == null ? "" : "\\color{" + Lavha.tex(ink) + "}") + (bold ? "\\bfseries" + (num ? "" : "\\boldmath") : "")
+              + (italic ? "\\itshape" : "");
+           }
+
+           String label() {
+            String x = num ? form().replace("%", TYPES[type]) : MARKS[mark][1], s = style();
+            if (!s.isEmpty()) x = "{" + s + " " + x + "}";
+            if (shape == 0) return x;
+            String b = Lavha.tex(border()), f = Lavha.tex(fill());
+            if (shape == BOX) return "{\\setlength{\\fboxsep}{2.5pt}\\fcolorbox{" + b + "}{" + f + "}{" + x + "}}";
+            return "\\protect\\tikz[baseline=(n.base)]{\\protect\\node[" + SHAPES[shape] + ", draw=" + b + (shape == BALL ? ", shading=ball, ball color=" : ", fill=")
+              + f + ", inner sep=1.5pt, minimum size=1.5em](n){" + x + "};}";
+           }
+
+           String colorDefs() {
+            StringBuilder s = new StringBuilder();
+            for (String c : new String[]{ink, shape > 0 ? border : null, shape > 0 ? fill : null})
+             if (c != null && c.startsWith("#"))
+              s.append("\\definecolor{").append(Lavha.tex(c)).append("}{HTML}{").append(Lavha.tex(c).substring(2)).append("}\n");
+            return s.toString();
+           }
+
+           /** Belgilangan matnning har bir qatori alohida band bo'ladi. */
+           String latex(String text) {
+            String env = num ? "enumerate" : "itemize";
+            StringBuilder o = new StringBuilder("\\begin{" + env + "}[label={" + label() + "}");
+            if (num && (shape > 0 || !style().isEmpty())) o.append(", ref={").append(TYPES[type]).append('}');
+            if (num && start > 1) o.append(", start=").append(start);
+            if (tight) o.append(", nosep");
+            if (body && !style().isEmpty()) o.append(", before={").append(style()).append('}');
+            o.append("]\n");
+            if (text.trim().isEmpty()) for (int i = 0; i < count; i++) o.append("  \\item \n");
+            else if (text.contains("\\item")) o.append(text.trim()).append('\n');
+            else if (text.contains("\\begin{")) o.append("  \\item ").append(text.trim()).append('\n');
+            else for (String line : text.split("\n")) if (!line.trim().isEmpty()) o.append("  \\item ").append(line.trim()).append('\n');
+            return o.append("\\end{").append(env).append("}\n").toString();
+           }
+          }
+          END_OF_FILE
+          cat > app/src/main/java/uz/latex/RoyxatDialog.java <<'END_OF_FILE'
+          package uz.latex;
+
+          import android.app.Dialog;
+          import android.content.Context;
+          import android.graphics.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.function.*;
+
+          /** Ro'yxat oynasi: rang paneli va umumiy elementlar lavha oynasidan olinadi. */
+          class RoyxatDialog extends LavhaDialog {
+           private final Royxat r = new Royxat();
+           private LinearLayout list;
+           private FrameLayout bar;
+           private Sample preview;
+           private String text = "";
+
+           RoyxatDialog(MainActivity m) { super(m); }
+
+           /** Namunaviy chizma. rows = 0: katta ko'rinish; aks holda kichik variant. */
+           private static class Sample extends View {
+            private final Royxat r;
+            private final int rows;
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
+            private final Typeface regular, strong;
+
+            Sample(Context c, Royxat r, int rows) {
+             super(c);
+             this.r = r;
+             this.rows = rows;
+             regular = c.getResources().getFont(R.font.lm);
+             strong = c.getResources().getFont(R.font.lm_bold);
+            }
+
+            private float span() { return rows == 0 ? 260 : 46; }
+
+            private float high() { return (rows == 0 ? Math.min(r.count, 5) : rows) * (r.tight ? 17 : 21) + 8; }
+
+            @Override protected void onMeasure(int ws, int hs) {
+             int w = MeasureSpec.getSize(ws);
+             setMeasuredDimension(w, (int) Math.ceil(high() * w / span()));
+            }
+
+            @Override protected void onDraw(Canvas c) {
+             float s = getWidth() / span(), step = r.tight ? 17 : 21;
+             c.scale(s, s);
+             int n = rows == 0 ? Math.min(r.count, 5) : rows;
+             int ink = r.ink == null ? 0xff000000 : Lavha.color(r.ink);
+             for (int i = 0; i < n; i++) {
+              float x = rows == 0 ? 30 : rows == 1 && !r.num ? 14 : 23, y = 4 + step * i + step / 2;
+              p.setTextSize(12);
+              p.setTypeface(r.bold ? strong : regular);
+              p.setTextSkewX(r.italic ? -0.22f : 0);
+              String label = r.sample(i);
+              float w = p.measureText(label);
+              if (r.shape > 0) shape(c, x, y, Math.max(8.5f, w / 2 + 2.5f));
+              p.setStyle(Paint.Style.FILL);
+              p.setColor(ink);
+              c.drawText(label, x - w / 2, y + 4, p);
+              if (rows == 0) {
+               if (!r.body) { p.setColor(0xff000000); p.setTypeface(regular); p.setTextSkewX(0); }
+               c.drawText(L.t("body") + " " + (i + 1), 50, y + 4, p);
+              } else if (rows == 1 && !r.num) {
+               p.setColor(0xffbbbbbb);
+               c.drawRect(27, y - 1, 41, y + 1, p);
+              }
+             }
+            }
+
+            private void shape(Canvas c, float x, float y, float a) {
+             Path path = new Path();
+             if (r.shape == Royxat.BOX) path.addRect(x - a, y - 8, x + a, y + 8, Path.Direction.CW);
+             else if (r.shape == 2) path.addRoundRect(new RectF(x - a, y - 8, x + a, y + 8), 3, 3, Path.Direction.CW);
+             else if (r.shape == 3 || r.shape == Royxat.BALL) path.addCircle(x, y, a, Path.Direction.CW);
+             else {
+              int k = r.shape == 4 ? 6 : r.shape == 5 ? 5 : r.shape == 6 ? 4 : 10;
+              for (int i = 0; i < k; i++) {
+               double t = 2 * Math.PI * i / k - (r.shape == 4 ? 0 : Math.PI / 2);
+               float d = a * (r.shape == 7 ? i % 2 == 0 ? 1.45f : 0.85f : 1.15f);
+               float px = x + d * (float) Math.cos(t), py = y + d * (float) Math.sin(t);
+               if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+              }
+              path.close();
+             }
+             int f = Lavha.color(r.fill());
+             p.setStyle(Paint.Style.FILL);
+             p.setColor(f);
+             if (r.shape == Royxat.BALL) p.setShader(new RadialGradient(x - a / 3, y - a / 3, a * 1.4f, 0xffffffff, f, Shader.TileMode.CLAMP));
+             c.drawPath(path, p);
+             p.setShader(null);
+             p.setStyle(Paint.Style.STROKE);
+             p.setStrokeWidth(0.7f);
+             p.setColor(Lavha.color(r.border()));
+             c.drawPath(path, p);
+            }
+           }
+
+           private View grid(int size, int per, int selected, int rows, BiConsumer<Royxat, Integer> set) {
+            LinearLayout all = ui.column(), line = null;
+            for (int i = 0; i < per * ((size + per - 1) / per); i++) {
+             int n = i;
+             if (i % per == 0) {
+              line = ui.row();
+              line.setBaselineAligned(false);
+              all.addView(line, ui.margins(-1, -2, 0, i == 0 ? 0 : 6, 0, 0));
+             }
+             FrameLayout paper = new FrameLayout(m);
+             if (i < size) {
+              Royxat s = r.copy();
+              set.accept(s, i);
+              s.start = 1;
+              s.tight = true;
+              android.graphics.drawable.GradientDrawable g = ui.round(-1, 12);
+              if (i == selected) g.setStroke(ui.dp(2.5f), Ui.t[3]);
+              paper.setBackground(g);
+              paper.addView(new Sample(m, s, rows), new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+              paper.setOnClickListener(x -> { set.accept(r, n); fill(); });
+             }
+             LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, ui.dp(rows == 3 ? 82 : 52), 1);
+             q.leftMargin = i % per == 0 ? 0 : ui.dp(6);
+             line.addView(paper, q);
+            }
+            return all;
+           }
+
+           private View tabs() {
+            LinearLayout t = ui.row();
+            t.setBackground(ui.round(Ui.t[8], 11));
+            t.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+            for (boolean num : new boolean[]{false, true}) {
+             TextView v = ui.bold(num ? "Enumerate" : "Itemize", 14, r.num == num ? Ui.t[3] : Ui.t[2]);
+             v.setGravity(Gravity.CENTER);
+             if (r.num == num) v.setBackground(ui.round(Ui.t[1], 9));
+             v.setOnClickListener(x -> { r.num = num; fill(); });
+             t.addView(v, new LinearLayout.LayoutParams(0, ui.dp(34), 1));
+            }
+            return t;
+           }
+
+           private View counter(String name, int value, int max, IntConsumer set) {
+            LinearLayout line = ui.row();
+            line.setPadding(ui.dp(14), ui.dp(6), ui.dp(8), ui.dp(6));
+            line.addView(ui.text(name, 15, Ui.t[2]), new LinearLayout.LayoutParams(0, -2, 1));
+            TextView v = ui.bold(String.valueOf(value), 16, Ui.t[3]);
+            v.setPadding(0, 0, ui.dp(8), 0);
+            line.addView(v);
+            for (int d : new int[]{-1, 1}) {
+             boolean ok = value + d >= 1 && value + d <= max;
+             ImageView b = ui.image(d < 0 ? R.drawable.ic_minus : R.drawable.ic_plus, ok ? Ui.t[2] : Ui.t[7]);
+             b.setPadding(ui.dp(11), ui.dp(8), ui.dp(11), ui.dp(8));
+             b.setOnClickListener(x -> { if (ok) { set.accept(value + d); fill(); } });
+             line.addView(b, ui.dp(42), ui.dp(36));
+            }
+            return line;
+           }
+
+           private void color(LinearLayout card, String name, String value, String shown, Consumer<String> set) {
+            if (card.getChildCount() > 0) card.addView(ui.line());
+            card.addView(colorRow(name, value, Lavha.color(shown), true, set));
+            card.addView(quick(value, set));
+           }
+
+           private void add(View v) { list.addView(v, ui.margins(-1, -2, 0, 10, 0, 0)); }
+
+           @Override void fill() {
+            list.removeAllViews();
+            bar.removeAllViews();
+            bar.addView(tabs());
+            list.addView(header(L.t(r.num ? "ls_type" : "ls_mark")));
+            if (r.num) {
+             list.addView(grid(Royxat.TYPES.length, 5, r.type, 3, (s, i) -> s.type = i));
+             list.addView(header(L.t("ls_form")));
+             list.addView(grid(r.shape > 0 ? 4 : 5, 5, r.shape > 0 ? r.form % 4 : r.form, 1, (s, i) -> s.form = i));
+            } else list.addView(grid(Royxat.MARKS.length, 4, r.mark, 1, (s, i) -> s.mark = i));
+            list.addView(header(L.t("ls_box")));
+            list.addView(grid(Royxat.SHAPES.length, 5, r.shape, 1, (s, i) -> s.shape = i));
+
+            LinearLayout style = card();
+            style.addView(toggle(L.t("ls_bold"), r.bold, () -> r.bold = !r.bold));
+            style.addView(ui.line());
+            style.addView(toggle(L.t("ls_italic"), r.italic, () -> r.italic = !r.italic));
+            style.addView(ui.line());
+            style.addView(toggle(L.t("ls_body"), r.body, () -> r.body = !r.body));
+            add(style);
+
+            LinearLayout colors = card();
+            color(colors, L.t("ls_ink"), r.ink, r.ink == null ? "black" : r.ink, c -> r.ink = c);
+            if (r.shape > 0) {
+             color(colors, L.t("ls_border"), r.border, r.border(), c -> r.border = c);
+             color(colors, L.t("ls_fill"), r.fill, r.fill(), c -> r.fill = c);
+            }
+            add(colors);
+
+            LinearLayout more = card();
+            if (text.isEmpty()) more.addView(counter(L.t("ls_count"), r.count, 12, v -> r.count = v));
+            if (r.num) more.addView(counter(L.t("ls_start"), r.start, 8, v -> r.start = v));
+            more.addView(toggle(L.t("ls_tight"), r.tight, () -> r.tight = !r.tight));
+            add(more);
+            preview.requestLayout();
+            preview.invalidate();
+           }
+
+           @Override void show() {
+            int a = Math.max(0, Math.min(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
+            int b = Math.max(a, Math.max(m.editor.getSelectionStart(), m.editor.getSelectionEnd()));
+            text = m.editor.getText().subSequence(a, b).toString().trim();
+            if (!text.isEmpty()) r.count = Math.min(5, text.split("\n+").length);
+
+            LinearLayout panel = ui.column();
+            panel.setBackground(ui.round(Ui.t[0], 22));
+            panel.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), 0);
+            TextView h = ui.bold(L.t("a_list"), 17, Ui.t[2]);
+            h.setGravity(Gravity.CENTER);
+            h.setPadding(0, 0, 0, ui.dp(12));
+            panel.addView(h);
+            preview = new Sample(m, r, 0);
+            FrameLayout paper = new FrameLayout(m);
+            paper.setBackground(ui.round(-1, 14));
+            paper.addView(preview);
+            panel.addView(paper);
+            bar = new FrameLayout(m);
+            panel.addView(bar, ui.margins(-1, -2, 0, 10, 0, 0));
+            list = ui.column();
+            list.setPadding(0, 0, 0, ui.dp(12));
+            ScrollView sv = new ScrollView(m);
+            sv.addView(list);
+            panel.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+            panel.addView(ui.line());
+            LinearLayout buttons = ui.row();
+            panel.addView(buttons);
+            LinearLayout wrap = ui.column();
+            wrap.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+            wrap.addView(panel, new LinearLayout.LayoutParams(-1, -1));
+            fill();
+            Dialog d = ui.window(wrap, Gravity.CENTER, -1);
+            d.getWindow().setLayout(-1, -1);
+            d.setCanceledOnTouchOutside(false);
+            TextView no = ui.text(L.t("cancel"), 16, Ui.t[3]), yes = ui.bold(L.t("ls_add"), 16, Ui.t[3]);
+            for (TextView v : new TextView[]{no, yes}) {
+             v.setGravity(Gravity.CENTER);
+             v.setBackground(ui.press(0, 14));
+             buttons.addView(v, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+            }
+            no.setOnClickListener(x -> d.dismiss());
+            yes.setOnClickListener(x -> {
+             String code = r.latex(text);
+             int item = code.indexOf("\\item ") + 6;
+             insert(code, text.isEmpty() ? item : code.length());
+             m.need("enumitem");
+             if (!r.num && Royxat.MARKS[r.mark].length > 2) m.need(Royxat.MARKS[r.mark][2]);
+             if (r.shape > Royxat.BOX) {
+              m.need("tikz");
+              if (r.shape >= 4 && r.shape <= 7) preamble("\\usetikzlibrary{shapes.geometric}\n", 0);
+             } else if (r.shape == Royxat.BOX || r.ink != null) m.need("xcolor");
+             for (String line : r.colorDefs().split("\n")) if (!line.isEmpty()) preamble(line + "\n", 1);
+             d.dismiss();
+            });
+           }
           }
           END_OF_FILE
       - name: Ranglar
