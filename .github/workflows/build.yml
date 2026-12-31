@@ -4915,6 +4915,11 @@ jobs:
           END_OF_FILE
       - name: Royxat
         run: |
+          # LaTeXning haqiqiy kursiv shrifti
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-lmodern
+          f=/usr/share/texmf/fonts/opentype/public/lm/lmroman10
+          cp $f-italic.otf app/src/main/res/font/ls_it.otf
+          cp $f-bolditalic.otf app/src/main/res/font/ls_bi.otf
           cat > app/src/main/res/drawable/ic_list.xml <<'END_OF_FILE'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
           <path android:pathData="M9,6h11M9,12h11M9,18h11M4.5,6h0.01M4.5,12h0.01M4.5,18h0.01" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round"/>
@@ -5081,7 +5086,7 @@ jobs:
            private final Royxat r;
            private final int rows;
            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
-           private final Typeface regular, strong;
+           private final Typeface regular, strong, it, boldIt;
 
            Sample(Context c, Royxat r, int rows) {
             super(c);
@@ -5089,6 +5094,8 @@ jobs:
             this.rows = rows;
             regular = c.getResources().getFont(R.font.lm);
             strong = c.getResources().getFont(R.font.lm_bold);
+            it = c.getResources().getFont(R.font.ls_it);
+            boldIt = c.getResources().getFont(R.font.ls_bi);
            }
 
            private float span() { return rows == 0 ? 260 : 46; }
@@ -5138,10 +5145,10 @@ jobs:
 
            private void face(boolean styled) {
             Typeface t = styled && r.bold ? strong : regular;
-            if (styled && r.italic) t = Typeface.create(Typeface.SERIF, r.bold ? Typeface.BOLD_ITALIC : Typeface.ITALIC);
+            if (styled && r.italic) t = r.bold ? boldIt : it;
             p.setTextSize(12);
             p.setTypeface(t);
-            p.setTextSkewX(styled && r.slant ? -0.2f : 0);
+            p.setTextSkewX(styled && r.slant ? -0.167f : 0);
            }
 
            private void shape(Canvas c, float x, float y, float a) {
@@ -5200,6 +5207,13 @@ jobs:
            return all;
            }
 
+           private void group(View v) {
+           LinearLayout c = card();
+           c.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+           c.addView(v);
+           add(c);
+           }
+
            private View tabs() {
            LinearLayout t = ui.row();
            t.setBackground(ui.round(Ui.t[8], 11));
@@ -5241,10 +5255,10 @@ jobs:
            bar.removeAllViews();
            bar.addView(tabs());
            if (r.num) {
-            add(grid(Royxat.TYPES.length, 5, r.type, 3, (s, i) -> s.type = i));
-            if (r.shape == 0) add(grid(Royxat.FORMS.length, 5, r.form, 1, (s, i) -> s.form = i));
-            add(grid(Royxat.SHAPES.length, 5, r.shape, 1, (s, i) -> s.shape = i));
-           } else add(grid(Royxat.MARKS.length, 4, r.mark, 1, (s, i) -> s.mark = i));
+            group(grid(Royxat.TYPES.length, 5, r.type, 3, (s, i) -> s.type = i));
+            if (r.shape == 0) group(grid(Royxat.FORMS.length, 5, r.form, 1, (s, i) -> s.form = i));
+            group(grid(Royxat.SHAPES.length, 5, r.shape, 1, (s, i) -> s.shape = i));
+           } else group(grid(Royxat.MARKS.length, 4, r.mark, 1, (s, i) -> s.mark = i));
 
            LinearLayout style = card();
            style.addView(toggle(L.t("ls_bold"), r.bold, () -> r.bold = !r.bold));
@@ -5297,11 +5311,13 @@ jobs:
            panel.addView(paper);
            bar = new FrameLayout(m);
            panel.addView(bar, ui.margins(-1, -2, 0, 10, 0, 0));
-           first = field("1", "1");
+           first = field("", "1");
            first.setInputType(InputType.TYPE_CLASS_NUMBER);
            first.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3)});
            first.setGravity(Gravity.END);
            first.setTextColor(Ui.t[3]);
+           first.setHintTextColor(Ui.t[3]);
+           first.setOnFocusChangeListener((v, on) -> first.setHintTextColor(on ? Ui.t[7] : Ui.t[3]));
            watch(first, s -> {
             r.start = s.matches("\\d+") ? Math.max(1, Integer.parseInt(s)) : 1;
             preview.invalidate();
