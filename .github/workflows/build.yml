@@ -9007,6 +9007,8 @@ jobs:
             private static final List<String> RAW = Arrays.asList("verbatim", "verbatim*", "Verbatim", "lstlisting", "minted",
                 "comment", "filecontents", "filecontents*");
             private static final Pattern PACK = Pattern.compile("\\\\usepackage\\s*(?:\\[[^\\]]*\\])?\\s*\\{([^{}]*)\\}");
+            /** Kutubxona ulaydigan buyruqlar: tcbuselibrary faqat preambulada ishlaydi. */
+            private static final Pattern LIBRARY = Pattern.compile("\\\\(usetikzlibrary|tcbuselibrary|usepgfplotslibrary)\\s*\\{[^{}]*\\}");
             private static final Pattern MATH = Pattern.compile("\\\\[\\\\$%]|\\$\\$|\\$|\\\\[\\[\\]()]|\\\\(begin|end)\\{"
                 + "(equation|align|alignat|flalign|gather|multline|eqnarray|math|displaymath)\\*?\\}");
 
@@ -9159,17 +9161,21 @@ jobs:
               String body = src;
               if (begin < 0) {
                 StringBuilder b = new StringBuilder();
-                Matcher x = PACK.matcher(m);
+                StringBuilder libs = new StringBuilder();   // paketlardan keyin turadi
+                Matcher x = Pattern.compile(PACK.pattern() + "|" + LIBRARY.pattern()).matcher(m);
                 int at = 0;
                 while (x.find()) {
-                  String p = x.group();
-                  head.append(p.replaceAll("\\s*\\n\\s*", " ")).append('\n');
+                  String p = x.group(), lib = x.group(2);
+                  // kutubxonaning paketi yozilmagan bo'lsa ham ulanadi; qayta ulash zararsiz
+                  if (lib != null) libs.append("\\usepackage{").append(lib.equals("usetikzlibrary") ? "tikz"
+                      : lib.equals("tcbuselibrary") ? "tcolorbox" : "pgfplots").append('}');
+                  (lib == null ? head : libs).append(p.replaceAll("\\s*\\n\\s*", " ")).append('\n');
                   b.append(src, at, x.start()).append("\\relax ");
                   for (int i = lines(p, p.length()); i > 1; i--) b.append("%\n");
                   at = x.end();
                 }
                 body = b.append(src.substring(at)).toString();
-                head.append("\\begin{document}\n");
+                head.append(libs).append("\\begin{document}\n");
               }
               d.offset = lines(head, head.length()) - 1;
               d.text = head + body + (m.contains("\\end{document}") ? "\n" : "\n\\end{document}\n");
